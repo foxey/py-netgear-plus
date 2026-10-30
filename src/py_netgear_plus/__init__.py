@@ -462,8 +462,11 @@ class NetgearSwitchConnector:
         if self._password is None:
             message = "Session expired and no password available to login again."
             raise LoginFailedError(message)
-        if not self._page_fetcher.get_login_page_response():
-            self._page_fetcher.check_login_url(self.switch_model)
+        # Always fetch a fresh login page: some models (e.g. XS716E) embed a
+        # one-time csrftoken that is invalidated once used, so reusing a
+        # cached login page from an earlier successful login makes every
+        # subsequent re-login after a session timeout fail silently.
+        self._page_fetcher.check_login_url(self.switch_model)
         rand = self._page_parser.parse_login_form_rand(
             self._page_fetcher.get_login_page_response()
         )
