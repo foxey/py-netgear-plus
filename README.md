@@ -173,3 +173,8 @@ Port-speed constants and their underlying API values are:
 | `PORT_SPEED_10_FULL` | `4` | 10M full duplex |
 | `PORT_SPEED_100_HALF` | `5` | 100M half duplex |
 | `PORT_SPEED_100_FULL` | `6` | 100M full duplex |
+
+On GS308EP and GS308EPP, `turn_on_poe_port()` / `turn_off_poe_port()` only
+change whether the port delivers power; its priority, power mode, power limit
+and detection settings are kept. If those current settings cannot be read, the
+port is left unchanged and `False` is returned.

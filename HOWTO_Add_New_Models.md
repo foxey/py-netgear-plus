@@ -80,6 +80,25 @@ If the switch model supports additional functionality (such as PoE settings, LED
 
 Refer to existing switch models in `models.py` for additional examples.
 
+If the switch's PoE form always writes every field (power mode, priority,
+power limit, detection type), sending fixed values like the example above
+resets the port's other PoE settings whenever PoE is switched on or off.
+Models of the GS30x family avoid this with `PRESERVE_POE_SETTINGS = True`:
+the library first reads the port's current settings from
+`POE_PORT_CONFIG_TEMPLATES` (`parse_poe_port_settings` in the parser) and
+passes them to `get_switch_poe_port_data(poe_port, state, current=...)`,
+which sends them back unchanged except for `ADMIN_MODE`. Enable it for new
+models that use the same PoE form, and add a `PoEPortConfig.cgi` page to the
+fixtures so the tests can check it.
+
+It is not on by default because reading the settings needs a parser for the
+model's PoE page, which only exists for the GS30x web UI. Other PoE models
+(GS316EP/EPP, GS108PEv3, JGS516PE, MS series) use different pages or APIs.
+GS305EP/GS305EPP likely use the same form as the GS308EP but have no
+`PoEPortConfig.cgi` fixture yet; on a page that cannot be parsed, PoE on/off
+returns `False` instead of switching, so enable it only once a fixture
+confirms the page.
+
 ## 3. Create a Parser Class and Register It in `parsers.py`
 
 Each switch model has its own parser class. If the new model introduces unique parsing logic, create a new parser class in `parsers.py`. Ensure that this parser class inherits from the most similar existing parser class to maintain consistency. The name of the parser class should be identical to the name of the model in `models.py`.
