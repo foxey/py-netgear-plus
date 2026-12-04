@@ -1205,6 +1205,22 @@ class GS308EPP(GS30xSeries):
         super().__init__()
 
 
+class GS108EPP(GS30xSeries):
+    """Parser for the GS108EPP switch."""
+
+    def __init__(self) -> None:
+        """Initialize the GS108EPP parser."""
+        super().__init__()
+
+
+class GS108EP(GS30xSeries):
+    """Parser for the GS108EP switch."""
+
+    def __init__(self) -> None:
+        """Initialize the GS108EP parser."""
+        super().__init__()
+
+
 class GS31xSeries(PageParser):
     """Parser for the GS31x switch series."""
 

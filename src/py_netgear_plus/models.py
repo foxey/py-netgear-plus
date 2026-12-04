@@ -886,6 +886,36 @@ class GS308EPP(GS30xEPxSeries):
     ]
 
 
+class GS108EPP(GS30xEPxSeries):
+    """Definition for Netgear GS108EPP model."""
+
+    MODEL_NAME = "GS108EPP"
+    PORTS = 8
+    POE_PORTS: ClassVar = [1, 2, 3, 4, 5, 6, 7, 8]
+    POE_MAX_POWER_ALL_PORTS = 123
+    PRESERVE_POE_SETTINGS = True
+    CHECKS_AND_RESULTS: ClassVar = [
+        ("check_login_form_rand", [True]),
+        ("parse_login_title_tag", ["GS108EPP"]),
+    ]
+    IP_CONFIG_SET_TEMPLATES: ClassVar = []
+
+
+class GS108EP(GS30xEPxSeries):
+    """Definition for Netgear GS108EP model."""
+
+    MODEL_NAME = "GS108EP"
+    PORTS = 8
+    POE_PORTS: ClassVar = [1, 2, 3, 4, 5, 6, 7, 8]
+    POE_MAX_POWER_ALL_PORTS = 62
+    PRESERVE_POE_SETTINGS = True
+    CHECKS_AND_RESULTS: ClassVar = [
+        ("check_login_form_rand", [True]),
+        ("parse_login_title_tag", ["GS108EP"]),
+    ]
+    IP_CONFIG_SET_TEMPLATES: ClassVar = []
+
+
 class GS316Series(GS30xSeries):
     """Parent class definition for Netgear GS316xx models."""
 

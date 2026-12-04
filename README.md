@@ -28,7 +28,7 @@ some basic configuration updates.
 | Port {port} Status            | `port_{port}_status`               | "on"/"off"                          |
 | Port {poe_port} POE Power     | `port_{poe_port}_poe_power_active` | "on"/"off"                          |
 
-PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP) also expose per PoE port:
+PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP, GS108EP/EPP) also expose per PoE port:
 
 | Name                            | key from `get_switch_infos()`         | Unit                                                   |
 | ------------------------------- | ------------------------------------- | ------------------------------------------------------ |
@@ -62,6 +62,8 @@ PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP) also expose pe
 | GS105Ev3  | 5     | ?                                      |                     |
 | GS108Ev3  | 8     | V2.00.05, V2.06.10, V2.06.17, V2.06.24 | V2.06.01 - V2.06.03 |
 | GS108Ev4  | 8     | V1.0.1.3                               |                     |
+| GS108EP   | 8     | ? (same firmware as GS108EPP)          |                     |
+| GS108EPP  | 8     | V2.0.0.11                              |                     |
 | GS108PEv3 | 8     | V2.06.24                               | V0.00.00            |
 | GS110EMX  | 10    | V1.0.2.8                               |                     |
 | GS116Ev2  | 16    | V2.6.0.48, V2.6.0.50                   |                     |
@@ -142,7 +144,7 @@ sw.turn_off_poe_port(1)  # Supported only on PoE capable models
 sw.turn_on_poe_port(1)
 ```
 
-On GS308EP and GS308EPP, `turn_on_poe_port()` / `turn_off_poe_port()` only
+On GS308EP/EPP and GS108EP/EPP, `turn_on_poe_port()` / `turn_off_poe_port()` only
 change whether the port delivers power; its priority, power mode, power limit
 and detection settings are kept. If those current settings cannot be read, the
 port is left unchanged and `False` is returned.
