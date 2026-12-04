@@ -141,3 +141,8 @@ print(data)
 sw.turn_off_poe_port(1)  # Supported only on PoE capable models
 sw.turn_on_poe_port(1)
 ```
+
+On GS308EP and GS308EPP, `turn_on_poe_port()` / `turn_off_poe_port()` only
+change whether the port delivers power; its priority, power mode, power limit
+and detection settings are kept. If those current settings cannot be read, the
+port is left unchanged and `False` is returned.

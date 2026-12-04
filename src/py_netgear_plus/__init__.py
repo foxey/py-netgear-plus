@@ -1666,10 +1666,31 @@ class NetgearSwitchConnector:
             message = f'State "{state}" not in {SWITCH_STATES}.'
             raise InvalidSwitchStateError(message)
         if poe_port in self.poe_ports:
+            current = None
+            if self.switch_model.PRESERVE_POE_SETTINGS:
+                try:
+                    current = self._get_current_poe_port_settings(poe_port)
+                except (
+                    LoginFailedError,
+                    NetgearPlusPageParserError,
+                    PageNotLoadedError,
+                ) as error:
+                    _LOGGER.warning(
+                        "NetgearSwitchConnector.switch_poe_port: could not read "
+                        "current PoE settings of port %s, not switching: %s",
+                        poe_port,
+                        error,
+                    )
+                    return False
             for template in self.switch_model.SWITCH_POE_PORT_TEMPLATES:
                 url = template["url"].format(ip=self.host)
                 method = template["method"]
-                data = self.switch_model.get_switch_poe_port_data(poe_port, state)  # type: ignore[report-call-issue]
+                if current is not None:
+                    data = self.switch_model.get_switch_poe_port_data(  # type: ignore[report-call-issue]
+                        poe_port, state, current=current
+                    )
+                else:
+                    data = self.switch_model.get_switch_poe_port_data(poe_port, state)  # type: ignore[report-call-issue]
                 self._page_fetcher.set_data_from_template(template, self, data)
                 _LOGGER.debug("switch_poe_port data=%s", data)
                 response = BaseResponse
@@ -1694,6 +1715,19 @@ class NetgearSwitchConnector:
             message = f"Port {poe_port} not in {self.poe_ports}"
             raise InvalidPoEPortError(message)
         return False
+
+    def _get_current_poe_port_settings(self, poe_port: int) -> dict[str, str]:
+        """Read the current PoE settings of a port."""
+        response = self.fetch_page_from_templates(
+            self.switch_model.POE_PORT_CONFIG_TEMPLATES
+        )
+        settings = self._page_parser.parse_poe_port_settings(response)
+        with suppress(NetgearPlusPageParserError):
+            self._client_hash = self._page_parser.parse_client_hash(response)
+        if poe_port not in settings:
+            message = f"PoE settings for port {poe_port} not found on config page"
+            raise NetgearPlusPageParserError(message)
+        return settings[poe_port]
 
     def turn_on_poe_port(self, poe_port: int) -> bool:
         """Turn on power of a PoE port."""
