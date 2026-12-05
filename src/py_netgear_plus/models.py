@@ -66,6 +66,9 @@ class InvalidVLANVoiceCoSError(Exception):
     """Voice CoS is invalid."""
 
 
+POE_POWER_LIMIT_TYPE_USER = "2"
+
+
 class AutodetectedSwitchModel:
     """Base class definition for Netgear Plus Switch Models."""
 
@@ -77,6 +80,9 @@ class AutodetectedSwitchModel:
     POE_MAX_POWER_ALL_PORTS = None
     POE_MAX_POWER_SINGLE_PORT = None
     POE_SCHEDULING = False
+    # Opt-in per model: needs parse_poe_port_settings for the model's PoE page
+    # (GS30x only) and a PoEPortConfig.cgi fixture to verify it.
+    PRESERVE_POE_SETTINGS = False
     API_TYPE: ClassVar = ""
     CHECKS_AND_RESULTS: ClassVar = []
 
@@ -672,8 +678,12 @@ class GS30xSeries(AutodetectedSwitchModel):
         }
     ]
 
-    def get_switch_poe_port_data(self, poe_port: int, state: str) -> dict:
+    def get_switch_poe_port_data(
+        self, poe_port: int, state: str, current: dict[str, str] | None = None
+    ) -> dict:
         """Fill dict with form fields for switching a PoE port."""
+        if current:
+            return self._poe_port_data_from_current(poe_port, state, current)
         return {
             "ACTION": "Apply",
             "portID": poe_port - 1,
@@ -684,6 +694,25 @@ class GS30xSeries(AutodetectedSwitchModel):
             "DETEC_TYP": 2,
             "DISCONNECT_TYP": 2,
         }
+
+    @staticmethod
+    def _poe_port_data_from_current(
+        poe_port: int, state: str, current: dict[str, str]
+    ) -> dict:
+        """Fill dict with form fields, keeping the current PoE settings."""
+        data = {
+            "ACTION": "Apply",
+            "portID": poe_port - 1,
+            "ADMIN_MODE": 1 if state == "on" else 0,
+            "PORT_PRIO": current["port_prio"],
+            "POW_MOD": current["pwr_mode"],
+            "POW_LIMT_TYP": current["pwr_limit_type"],
+        }
+        if current["pwr_limit_type"] == POE_POWER_LIMIT_TYPE_USER:
+            data["POW_LIMT"] = current["pwr_limit"]
+        data["DETEC_TYP"] = current["detec_type"]
+        data["DISCONNECT_TYP"] = current["longer_detect"]
+        return data
 
     def get_power_cycle_poe_port_data(self, poe_port: int) -> dict:
         """Return empty dict. Implement on model level."""
@@ -785,8 +814,12 @@ class GS30xSeries(AutodetectedSwitchModel):
 class GS30xEPxSeries(GS30xSeries):
     """Parent class definition for Netgear GS30xEPx series."""
 
-    def get_switch_poe_port_data(self, poe_port: int, state: str) -> dict:
+    def get_switch_poe_port_data(
+        self, poe_port: int, state: str, current: dict[str, str] | None = None
+    ) -> dict:
         """Fill dict with form fields for switching a PoE port."""
+        if current:
+            return self._poe_port_data_from_current(poe_port, state, current)
         return {
             "ACTION": "Apply",
             "portID": poe_port - 1,
@@ -832,6 +865,7 @@ class GS308EP(GS30xSeries):
     PORTS = 8
     POE_PORTS: ClassVar = [1, 2, 3, 4, 5, 6, 7, 8]
     POE_MAX_POWER_ALL_PORTS = 62
+    PRESERVE_POE_SETTINGS = True
     CHECKS_AND_RESULTS: ClassVar = [
         ("check_login_form_rand", [True]),
         ("parse_login_title_tag", ["GS308EP"]),
@@ -845,6 +879,7 @@ class GS308EPP(GS30xEPxSeries):
     PORTS = 8
     POE_PORTS: ClassVar = [1, 2, 3, 4, 5, 6, 7, 8]
     POE_MAX_POWER_ALL_PORTS = 123
+    PRESERVE_POE_SETTINGS = True
     CHECKS_AND_RESULTS: ClassVar = [
         ("check_login_form_rand", [True]),
         ("parse_login_title_tag", ["GS308EPP"]),

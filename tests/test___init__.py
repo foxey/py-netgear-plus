@@ -719,7 +719,15 @@ def test_turn_on_and_off_poe_port(switch_model: type[AutodetectedSwitchModel]) -
 
             for state in ["on", "off"]:
                 poe_port = connector.switch_model.POE_PORTS[0]
-                data = connector.switch_model.get_switch_poe_port_data(poe_port, state)
+                if connector.switch_model.PRESERVE_POE_SETTINGS:
+                    current = connector._get_current_poe_port_settings(poe_port)
+                    data = connector.switch_model.get_switch_poe_port_data(
+                        poe_port, state, current=current
+                    )
+                else:
+                    data = connector.switch_model.get_switch_poe_port_data(
+                        poe_port, state
+                    )
                 connector._page_fetcher.set_data_from_template(
                     connector.switch_model.SWITCH_POE_PORT_TEMPLATES[0], connector, data
                 )
