@@ -1,6 +1,7 @@
 """Unit tests for the py_netgear_plus __init__ module."""
 
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, patch
@@ -16,6 +17,8 @@ from py_netgear_plus import (
 from py_netgear_plus.fetcher import URL_REQUEST_TIMEOUT, BaseResponse
 from py_netgear_plus.models import (
     GS105PE,
+    GS108EP,
+    GS108EPP,
     GS110EMX,
     GS305E,
     GS308E,
@@ -60,6 +63,7 @@ MODEL_PARAMETERS = [
     (GS308E, "2102219470", "e8e0a9820f683fe8e64da0014a49902c", "<html></html>"),
     (GS308EP, "990464497", "43001294a37a3f2e1f919b64072a1a32", "<html></html>"),
     (GS308EPP, "1425622205", "e65ad5ee60718843afafeaa03bd1ec49", "<html></html>"),
+    (GS108EPP, "1234567890", "9634b7001ec3022acb7ab8ff97ec7723", "<html></html>"),
     (
         GS316EPP,
         "1127757600",
@@ -117,6 +121,7 @@ MODELS_FOR_GET_SWITCH_INFOS = [
     GS308E,
     GS308EP,
     GS308EPP,
+    GS108EPP,
     GS308Ev4,
     GS316EPP,
     JGS516PE,
@@ -135,6 +140,7 @@ MODELS_FOR_REBOOT = [
     (GS308Ev4, 444, False),
     (GS308EP, 444, False),
     (GS308EPP, 444, False),
+    (GS108EPP, 444, False),
 ]
 
 TEST_MODELS = [model[0] for model in MODEL_PARAMETERS]
@@ -405,6 +411,8 @@ def test_get_login_cookie(
         ("GS308EP/0/portStatistics.cgi", True),
         ("GS308EPP/0/dashboard.cgi", True),
         ("GS308EPP/0/portStatistics.cgi", True),
+        ("GS108EPP/0/dashboard.cgi", True),
+        ("GS108EPP/0/portStatistics.cgi", True),
         ("GS316EPP/unauthenticated.html", False),
         ("GS316EPP/0/dashboard.html", True),
     ],
@@ -719,7 +727,15 @@ def test_turn_on_and_off_poe_port(switch_model: type[AutodetectedSwitchModel]) -
 
             for state in ["on", "off"]:
                 poe_port = connector.switch_model.POE_PORTS[0]
-                data = connector.switch_model.get_switch_poe_port_data(poe_port, state)
+                if connector.switch_model.PRESERVE_POE_SETTINGS:
+                    current = connector._get_current_poe_port_settings(poe_port)
+                    data = connector.switch_model.get_switch_poe_port_data(
+                        poe_port, state, current=current
+                    )
+                else:
+                    data = connector.switch_model.get_switch_poe_port_data(
+                        poe_port, state
+                    )
                 connector._page_fetcher.set_data_from_template(
                     connector.switch_model.SWITCH_POE_PORT_TEMPLATES[0], connector, data
                 )
@@ -1507,6 +1523,36 @@ def test_capability_matrix() -> None:
         assert not m.has_password_change(), cls.__name__
 
 
+@pytest.mark.parametrize("switch_model", [GS108EP, GS108EPP])
+def test_capability_gs108ep_epp(switch_model: type[AutodetectedSwitchModel]) -> None:
+    """GS108EP/EPP capabilities."""
+    m = switch_model()
+    assert m.has_vlan_support()
+    assert m.has_port_naming()
+    assert m.has_password_change()
+    assert not m.has_ip_config()
+
+
+@pytest.mark.parametrize(
+    ("title", "switch_model"),
+    [("NETGEAR GS108EPP", GS108EPP), ("NETGEAR GS108EP", GS108EP)],
+)
+def test_autodetect_gs108ep_epp(
+    title: str, switch_model: type[AutodetectedSwitchModel]
+) -> None:
+    """GS108EP and GS108EPP are told apart by the login page title."""
+    content = Path("pages/GS108EPP/0/login.cgi").read_text()
+    content = re.sub(r"<title>[^<]*</title>", f"<title>{title}</title>", content)
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    with patch("py_netgear_plus.fetcher.requests.request") as mock_request:
+        mock_response = Mock()
+        mock_response.content = content.encode()
+        mock_response.status_code = requests.codes.ok
+        mock_request.return_value = mock_response
+        connector.autodetect_model()
+    assert type(connector.switch_model) is switch_model
+
+
 def _offline_connector(
     switch_model: type[AutodetectedSwitchModel], sequence: int = 1
 ) -> NetgearSwitchConnector:
@@ -1550,6 +1596,18 @@ def _offline_connector(
             GS308EPP,
             5,
             {"status": "delivering_power", "class": 0, "output_power": 1.5},
+        ),
+        (
+            GS108EPP,
+            8,
+            {
+                "status": "searching",
+                "power_delivered": "off",
+                "class": None,
+                "output_power": 0.0,
+                "temperature": 37,
+                "fault": "No Error",
+            },
         ),
     ],
 )

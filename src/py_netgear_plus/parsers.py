@@ -989,6 +989,34 @@ class GS30xSeries(PageParser):
             )
         return switch_data
 
+    def parse_poe_port_settings(
+        self, page: Response | BaseResponse
+    ) -> dict[int, dict[str, str]]:
+        """Parse the PoE settings of every port."""
+        fields = {
+            "pwr_mode": "pwrMode",
+            "admin_mode": "hidPortPwr",
+            "port_prio": "portPrio",
+            "pwr_limit_type": "pwrLimitType",
+            "pwr_limit": "pwrLimit",
+            "detec_type": "detecType",
+            "longer_detect": "longerDetect",
+        }
+        settings: dict[int, dict[str, str]] = {}
+        tree = html.fromstring(page.content)
+        for item in tree.xpath('//li[contains(@class,"poe_port_list_item")]'):
+            values = {
+                key: get_first_value(item, f'.//input[@class="{css}"]')
+                for key, css in {"port": "port", **fields}.items()
+            }
+            missing = [key for key, value in values.items() if value is None]
+            if missing:
+                message = f"PoE settings without value: {', '.join(missing)}"
+                raise NetgearPlusPageParserError(message)
+            port_nr = int(values.pop("port"))
+            settings[port_nr] = values
+        return settings
+
     def parse_poe_port_status(self, page: Response | BaseResponse) -> dict[str, Any]:
         """Parse PoE port status from the html page (web UI "PoE > Status")."""
         switch_data = {}
@@ -1174,6 +1202,22 @@ class GS308EPP(GS30xSeries):
 
     def __init__(self) -> None:
         """Initialize the GS308EP parser."""
+        super().__init__()
+
+
+class GS108EPP(GS30xSeries):
+    """Parser for the GS108EPP switch."""
+
+    def __init__(self) -> None:
+        """Initialize the GS108EPP parser."""
+        super().__init__()
+
+
+class GS108EP(GS30xSeries):
+    """Parser for the GS108EP switch."""
+
+    def __init__(self) -> None:
+        """Initialize the GS108EP parser."""
         super().__init__()
 
 
