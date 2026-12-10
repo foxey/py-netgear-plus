@@ -775,7 +775,12 @@ def network_command(  # noqa: PLR0911, PLR0912
     except SwitchModelNotDetectedError:
         print("Could not autodetect switch model.", file=stderr)  # noqa: T201
         return False
-    if not connector.switch_model.has_ip_config():
+    supported = (
+        connector.switch_model.has_ip_config_status()
+        if args.network_action == "show"
+        else connector.switch_model.has_ip_config()
+    )
+    if not supported:
         print(  # noqa: T201
             f"Network config not supported on {connector.switch_model.MODEL_NAME}.",
             file=stderr,

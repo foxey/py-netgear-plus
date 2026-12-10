@@ -668,6 +668,102 @@ def test_switch_port_accepts_pending_apply_page(
         assert connector._client_hash == "4554"
 
 
+@pytest.mark.parametrize(("state", "speed"), [("off", 2), ("on", 1)])
+def test_switch_port_gs108ev3(state: str, speed: int) -> None:
+    """GS108Ev3 sends the port's flow control and waits for its reload timer."""
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    connector._set_instance_attributes_by_model(GS108Ev3())
+    connector._client_hash = "client_hash"
+    connector.set_cookie("GS108SID", "cookie_value")
+
+    response = Mock()
+    response.status_code = requests.codes.ok
+    response.content = Path("pages/GS108Ev3/0/status_cgi_please_wait.htm").read_bytes()
+
+    with (
+        patch(
+            "py_netgear_plus.fetcher.requests.request", return_value=response
+        ) as mock_request,
+        patch("py_netgear_plus.time.sleep") as mock_sleep,
+        patch(
+            "py_netgear_plus.NetgearSwitchConnector.get_switch_infos",
+            return_value={"port_8_flow_control": "Disable"},
+        ),
+    ):
+        assert connector.switch_port(8, state) is True
+    assert mock_request.call_args.kwargs["data"] == {
+        "port8": "checked",
+        "SPEED": speed,
+        "FLOW_CONTROL": 2,
+        "hash": "client_hash",
+    }
+    assert mock_request.call_args.args[1] == "http://192.168.0.1/status.cgi"
+    mock_sleep.assert_called_with(6.0)  # window.setTimeout(..., 6000)
+    assert connector._client_hash == "client_hash"  # wait page has no hash
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("Enable", 1), ("Aktiviert", 1), ("Disable", 2), ("Deaktiviert", 2)],
+)
+def test_normalize_flow_control_texts(text: str, expected: int) -> None:
+    """Flow control texts of English and German firmware are understood."""
+    from py_netgear_plus import _normalize_flow_control  # noqa: PLC0415
+
+    assert _normalize_flow_control(text) == expected
+
+
+def test_parse_port_status_gs108ev3_flow_control() -> None:
+    """The flow control column of status.htm is part of the port status."""
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS108Ev3")
+    info_page = Mock()
+    info_page.content = Path("pages/GS108Ev3/0/switch_info.htm").read_bytes()
+    parser.parse_switch_metadata(info_page)  # firmware decides the page layout
+    page = Mock()
+    page.content = Path("pages/GS108Ev3/0/status.htm").read_bytes()
+    status = parser.parse_port_status(page, 8)
+    assert {s["flow_control"] for s in status.values()} == {"Deaktiviert"}
+    assert status[2]["modus_speed"] == "Auto"
+
+
+def test_get_ip_config_gs108ev3() -> None:
+    """IP config is read (only) from switch_info.htm."""
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    model = GS108Ev3()
+    assert model.has_ip_config_status()
+    assert not model.has_ip_config()  # no write support
+
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    connector.switch_model = model
+    connector._page_parser = create_page_parser("GS108Ev3")
+    page = BaseResponse()
+    page.status_code = requests.codes.ok
+    page.content = Path("pages/GS108Ev3/0/switch_info.htm").read_bytes()
+    with patch(
+        "py_netgear_plus.NetgearSwitchConnector.fetch_page_from_templates",
+        return_value=page,
+    ) as mock_fetch:
+        assert connector.get_ip_config() == {
+            "dhcp": False,
+            "ip_address": "192.168.178.5",
+            "subnet_mask": "255.255.255.0",
+            "gateway": "192.168.178.1",
+        }
+    assert mock_fetch.call_args.args[0] == model.IP_CONFIG_TEMPLATES
+
+    dhcp_off = b"id='dhcp_mode' value='0'"
+    assert dhcp_off in page.content
+    page.content = page.content.replace(dhcp_off, b"id='dhcp_mode' value='1'")
+    with patch(
+        "py_netgear_plus.NetgearSwitchConnector.fetch_page_from_templates",
+        return_value=page,
+    ):
+        assert connector.get_ip_config()["dhcp"] is True
+
+
 @pytest.mark.parametrize(
     "switch_model",
     TEST_MODELS,

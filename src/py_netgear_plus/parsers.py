@@ -694,6 +694,36 @@ class GS108Ev3(PageParser):
                 pvids[int(port_text)] = int(pvid_text)
         return pvids
 
+    def parse_port_status(
+        self, page: Response | BaseResponse, ports: int
+    ) -> dict[int, dict[str, Any]]:
+        """Parse port status and add the flow control column of status.htm."""
+        status_by_port = super().parse_port_status(page, ports)
+        if not status_by_port:
+            return status_by_port
+        flow_elems = html.fromstring(page.content).xpath('//tr[@class="portID"]/td[6]')
+        for port_nr, port_status in status_by_port.items():
+            try:
+                port_status["flow_control"] = flow_elems[port_nr - 1].text.strip()
+            except (IndexError, AttributeError):
+                port_status["flow_control"] = None
+        return status_by_port
+
+    def parse_ip_config(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """Parse current IP/DHCP configuration from switch_info.htm."""
+        tree = html.fromstring(page.content)
+
+        def _val(name: str) -> str:
+            values = tree.xpath(f'//input[@name="{name}"]/@value')
+            return values[0].strip() if values else ""
+
+        return {
+            "dhcp": _val("dhcp_mode") == "1",
+            "ip_address": _val("ip_address"),
+            "subnet_mask": _val("subnet_mask"),
+            "gateway": _val("gateway_address"),
+        }
+
 
 class GS108Ev4(PageParser):
     """Parser for the GS108Ev4 switch."""

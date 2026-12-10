@@ -75,6 +75,7 @@ def _normalize_flow_control(value: Any) -> int | None:
         "enable": 1,
         "enabled": 1,
         "aktiv": 1,
+        "aktiviert": 1,
         "2": 2,
         "false": 2,
         "disable": 2,
@@ -98,6 +99,10 @@ def _get_pending_apply_delay(response: Response | BaseResponse) -> float | None:
     match = re.search(rb'http-equiv="refresh"\s+content\s*=\s*["\']?\s*(\d+)', content)
     if match:
         return float(match.group(1))
+    # GS108Ev3 reloads the page from JavaScript instead (milliseconds).
+    match = re.search(rb'setTimeout\(\s*["\'][^"\']*["\']\s*,\s*(\d+)\s*\)', content)
+    if match:
+        return float(match.group(1)) / 1000
     return 4.0
 
 

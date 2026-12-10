@@ -221,6 +221,10 @@ class AutodetectedSwitchModel:
         """Return true when the VLAN configuration can be read."""
         return bool(self.VLAN_STATUS_TEMPLATES)
 
+    def has_ip_config_status(self) -> bool:
+        """Return true when the IP/DHCP configuration can be read."""
+        return bool(self.IP_CONFIG_TEMPLATES)
+
     def has_port_naming(self) -> bool:
         """Return true when ports can be renamed."""
         return bool(self.PORT_SETTINGS_TEMPLATES)
@@ -387,6 +391,17 @@ class GS108Ev3(AutodetectedSwitchModel):
         }
     ]
     ALLOWED_COOKIE_TYPES: ClassVar = ["GS108SID", "SID"]
+    SWITCH_PORT_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/status.cgi",
+            "params": {"hash": "_client_hash"},
+        }
+    ]
+    # Read only: switch_info.htm also holds the switch name form.
+    IP_CONFIG_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/switch_info.htm"}
+    ]
 
     # Advanced 802.1Q VLAN overview (enable state + VLAN IDs).
     VLAN_STATUS_TEMPLATES: ClassVar = [
@@ -445,6 +460,18 @@ class GS108Ev3(AutodetectedSwitchModel):
         VLANMember.TAGGED: "2",
         VLANMember.EXCLUDED: "3",
     }
+
+    def get_switch_port_data(self, port: int, state: str) -> dict:
+        """
+        Build form data for switching a port via the SPEED field.
+
+        SPEED 1 = Auto, 2 = Disable. The connector adds the port's current
+        FLOW_CONTROL, as the web UI does when a port is ticked.
+        """
+        return {
+            f"port{port}": "checked",
+            "SPEED": 1 if state == "on" else 2,
+        }
 
 
 class GS108Ev4(AutodetectedSwitchModel):
