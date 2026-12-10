@@ -628,7 +628,12 @@ def _vlan_prepare(connector: NetgearSwitchConnector, args: argparse.Namespace) -
     except SwitchModelNotDetectedError:
         print("Could not autodetect switch model.", file=stderr)  # noqa: T201
         return False
-    if not connector.switch_model.has_vlan_support():
+    supported = (
+        connector.switch_model.has_vlan_status()
+        if args.vlan_action == "status"
+        else connector.switch_model.has_vlan_support()
+    )
+    if not supported:
         print(  # noqa: T201
             f"VLAN management not supported on {connector.switch_model.MODEL_NAME}.",
             file=stderr,
@@ -669,7 +674,8 @@ def _vlan_dispatch(  # noqa: PLR0911, PLR0912
             print(f"Mode: {status['mode']}")  # noqa: T201
             print("VLANs:")  # noqa: T201
             for vid, v in status.get("vlans", {}).items():
-                print(f"  {vid}: {v.get('name')} members={v.get('members')}")  # noqa: T201
+                name = f" {v['name']}" if v.get("name") else ""
+                print(f"  {vid}:{name} members={v.get('members')}")  # noqa: T201
             print("Ports:")  # noqa: T201
             for p, info in status.get("ports", {}).items():
                 pretty_vlans = {

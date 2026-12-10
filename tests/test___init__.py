@@ -1,6 +1,7 @@
 """Unit tests for the py_netgear_plus __init__ module."""
 
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, patch
@@ -36,6 +37,7 @@ from py_netgear_plus.models import (
     GS108PEv3,
     GS308Ev4,
     JGS524Ev2,
+    VLANMember,
 )
 from py_netgear_plus.netgear_crypt import hex_hmac_md5, merge_hash
 from py_netgear_plus.parsers import create_page_parser
@@ -1129,6 +1131,189 @@ def test_parse_vlan_status_gs308ep() -> None:
     for port in range(3, 9):
         assert result["vlans"][100]["cfg"][port] == "U"
     assert set(result["ports"].keys()) == set(range(1, 9))
+
+
+GS108EV3_PAGES = Path("pages/GS108Ev3/0")
+
+
+class _FakeGS108Ev3VLANs:
+    """
+    Serve GS108Ev3 VLAN pages derived from the factory-default fixtures.
+
+    ``vlans`` maps VLAN ID -> hiddenMem (1=untagged, 2=tagged, 3=excluded),
+    ``pvids`` maps port -> PVID. Without arguments the captured default
+    pages (VLAN 1 untagged on all ports, PVID 1) are served unchanged.
+    A POST to 8021qMembe.cgi answers like the switch does when another VLAN
+    is picked in the dropdown; ``shown_instead`` makes it answer with a
+    different VLAN than requested.
+    """
+
+    def __init__(
+        self,
+        vlans: dict[int, str] | None = None,
+        pvids: dict[int, int] | None = None,
+        shown_instead: dict[int, int] | None = None,
+        disabled_pages: tuple[str, ...] = (),
+    ) -> None:
+        self.vlans = vlans or {1: "11111111"}
+        self.pvids = pvids or {}
+        self.shown_instead = shown_instead or {}
+        self.disabled_pages = disabled_pages
+        self.posts: list[dict] = []
+
+    def _read(self, page_name: str) -> str:
+        if page_name in self.disabled_pages:
+            page_name = "8021qBasic.htm"  # 'Disable' radio checked
+        return (GS108EV3_PAGES / page_name).read_text(encoding="utf-8")
+
+    def _overview(self) -> str:
+        page = self._read("8021qCf.htm")
+        row = re.search(r'<tr class="vlanID".*?</tr>\n', page, re.DOTALL)
+        assert row
+        rows = "".join(
+            row.group(0).replace('value="1"', f'value="{vlan_id}"')
+            for vlan_id in self.vlans
+        )
+        return page.replace(row.group(0), rows)
+
+    def _membership(self, vlan_id: int) -> str:
+        page = self._read("8021qMembe.htm")
+        options = "".join(
+            f'<option value="{v}"{" selected" if v == vlan_id else ""}>{v}</option>'
+            for v in self.vlans
+        )
+        page = re.sub(r'<option value="1" selected>1</option>', options, page, count=1)
+        page = page.replace(
+            'name="VLAN_ID_HD" value="1"', f'name="VLAN_ID_HD" value="{vlan_id}"'
+        )
+        return page.replace('value="11111111"', f'value="{self.vlans[vlan_id]}"')
+
+    def _pvids(self) -> str:
+        page = self._read("portPVID.htm")
+        ports = iter(range(1, 9))
+        return re.sub(
+            r'(<td class="def" sel="input">)1(</td>)',
+            lambda m: f"{m.group(1)}{self.pvids.get(next(ports), 1)}{m.group(2)}",
+            page,
+        )
+
+    def fetch_page(
+        self,
+        method: str,
+        url: str,
+        data: dict,
+        headers: dict | None = None,
+    ) -> BaseResponse:
+        del headers
+        page_name = url.rsplit("/", 1)[-1]
+        if method == "post":
+            assert page_name == "8021qMembe.cgi"
+            self.posts.append(dict(data))
+            requested = int(data["VLAN_ID"])
+            content = self._membership(self.shown_instead.get(requested, requested))
+        elif page_name in self.disabled_pages:
+            content = self._read(page_name)
+        elif page_name == "8021qCf.htm":
+            content = self._overview()
+        elif page_name == "8021qMembe.htm":
+            content = self._membership(next(iter(self.vlans)))
+        elif page_name == "portPVID.htm":
+            content = self._pvids()
+        else:
+            content = self._read(page_name)
+        response = BaseResponse()
+        response.status_code = requests.codes.ok
+        response.content = content.encode("utf-8")
+        return response
+
+    def connector(self) -> NetgearSwitchConnector:
+        from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+        connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+        connector.switch_model = GS108Ev3()
+        connector._page_parser = create_page_parser("GS108Ev3")
+        connector.fetch_page = self.fetch_page  # type: ignore[method-assign]
+        return connector
+
+
+def test_vlan_status_gs108ev3_default() -> None:
+    """Factory-default 802.1Q state: VLAN 1 untagged on all ports, PVID 1."""
+    switch = _FakeGS108Ev3VLANs()
+    result = switch.connector().vlan_status()
+
+    assert result["mode"] == "adv8021Q"
+    assert list(result["vlans"]) == [1]
+    assert result["vlans"][1]["name"] is None
+    assert result["vlans"][1]["members"] == list(range(1, 9))
+    assert set(result["vlans"][1]["cfg"].values()) == {VLANMember.UNTAGGED}
+    assert result["ports"] == {
+        port: {"name": None, "pvid": 1, "vlans": {1: VLANMember.UNTAGGED}}
+        for port in range(1, 9)
+    }
+    assert switch.posts == []  # single VLAN: no dropdown request needed
+
+
+def test_vlan_status_gs108ev3_multiple_vlans() -> None:
+    """Read every VLAN by replaying the web UI's VLAN dropdown."""
+    switch = _FakeGS108Ev3VLANs(
+        vlans={1: "11111133", 10: "23333313", 20: "23333331"},
+        pvids={7: 10, 8: 20},
+    )
+    result = switch.connector().vlan_status()
+
+    assert list(result["vlans"]) == [1, 10, 20]
+    assert result["vlans"][1]["members"] == [1, 2, 3, 4, 5, 6]
+    # 1 = untagged, 2 = tagged on GS108Ev3 (swapped compared to GS30x)
+    assert result["vlans"][10]["members"] == [1, 7]
+    assert result["vlans"][10]["cfg"][1] == VLANMember.TAGGED
+    assert result["vlans"][10]["cfg"][7] == VLANMember.UNTAGGED
+    assert result["vlans"][10]["cfg"][2] == VLANMember.EXCLUDED
+
+    assert result["ports"][1]["vlans"] == {
+        1: VLANMember.UNTAGGED,
+        10: VLANMember.TAGGED,
+        20: VLANMember.TAGGED,
+    }
+    assert result["ports"][7] == {
+        "name": None,
+        "pvid": 10,
+        "vlans": {10: VLANMember.UNTAGGED},
+    }
+    assert result["ports"][8]["pvid"] == 20
+
+    # Each dropdown POST carries the previously shown VLAN and its
+    # unchanged membership, exactly like the web UI.
+    assert switch.posts == [
+        {"VLAN_ID": "10", "VLAN_ID_HD": "1", "hiddenMem": "11111133",
+         "hash": "deadbeefdeadbeefdeadbeefdeadbeef"},
+        {"VLAN_ID": "20", "VLAN_ID_HD": "10", "hiddenMem": "23333313",
+         "hash": "deadbeefdeadbeefdeadbeefdeadbeef"},
+    ]  # fmt: skip
+
+
+def test_vlan_status_gs108ev3_aborts_on_unexpected_vlan() -> None:
+    """Stop reading when the switch shows another VLAN than requested."""
+    from py_netgear_plus import VLANStatusReadError  # noqa: PLC0415
+
+    switch = _FakeGS108Ev3VLANs(
+        vlans={1: "11111133", 10: "23333313", 20: "23333331", 30: "23333333"},
+        shown_instead={20: 10},
+    )
+    with pytest.raises(VLANStatusReadError):
+        switch.connector().vlan_status()
+    assert [p["VLAN_ID"] for p in switch.posts] == ["10", "20"]
+
+
+def test_vlan_status_gs108ev3_no_vlan_mode() -> None:
+    """With every mode page disabled, report noVlan without reading VLANs."""
+    switch = _FakeGS108Ev3VLANs(
+        disabled_pages=("8021qCf.htm", "portBsdBsc.htm", "portBsdAdv.htm"),
+    )
+    assert switch.connector().vlan_status() == {
+        "mode": "noVlan",
+        "vlans": {},
+        "ports": {},
+    }
 
 
 def test_vlan_calls_raise_on_unsupported_model() -> None:

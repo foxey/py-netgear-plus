@@ -115,6 +115,10 @@ class PortNotVLANMemberError(Exception):
     """Port is not a member of a VLAN."""
 
 
+class VLANStatusReadError(Exception):
+    """VLAN state could not be read consistently from the switch."""
+
+
 def _normalize_ports(ports_config: str | list) -> str:
     """Coerce a list-of-strings ports_config to its single-char form."""
     if isinstance(ports_config, list):
@@ -608,7 +612,98 @@ class NetgearSwitchConnector:
         response = self.fetch_page_from_templates(
             self.switch_model.VLAN_STATUS_TEMPLATES
         )
+        if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
+            return self._vlan_status_from_pages(response)
         return self._page_parser.parse_vlan_status(response)
+
+    def _vlan_mode_from_pages(self, adv8021q_page: Response | BaseResponse) -> str:
+        """Find the enabled VLAN mode on models with one page per mode."""
+        if self._page_parser.parse_vlan_mode_enabled(adv8021q_page):
+            return "adv8021Q"
+        for mode, templates in self.switch_model.VLAN_MODE_STATUS_TEMPLATES.items():
+            page = self.fetch_page_from_templates(templates)
+            if self._page_parser.parse_vlan_mode_enabled(page):
+                return mode
+        return "noVlan"
+
+    def _vlan_status_from_pages(
+        self, adv8021q_page: Response | BaseResponse
+    ) -> dict[str, Any]:
+        """Assemble vlan_status() for models with one membership page per VLAN."""
+        mode = self._vlan_mode_from_pages(adv8021q_page)
+        vlans: dict[int, dict[str, Any]] = {}
+        ports: dict[int, dict[str, Any]] = {}
+        if mode != "adv8021Q":
+            if mode != "noVlan":
+                _LOGGER.warning("Mode description for %s not implemented", mode)
+            return {"mode": mode, "vlans": vlans, "ports": ports}
+
+        vlan_ids = self._page_parser.parse_vlan_ids(adv8021q_page)
+        for vlan_id, cfg in sorted(self._fetch_vlan_memberships(vlan_ids).items()):
+            vlans[vlan_id] = {
+                "name": None,
+                "members": [p for p, m in cfg.items() if m != VLANMember.EXCLUDED],
+                "cfg": cfg,
+            }
+        pvids = self._page_parser.parse_vlan_pvids(
+            self.fetch_page_from_templates(self.switch_model.VLAN_PVID_STATUS_TEMPLATES)
+        )
+        for port in range(1, self.switch_model.PORTS + 1):
+            ports[port] = {
+                "name": None,
+                "pvid": pvids.get(port),
+                "vlans": {
+                    vlan_id: vlan["cfg"][port]
+                    for vlan_id, vlan in vlans.items()
+                    if vlan["cfg"].get(port, VLANMember.EXCLUDED) != VLANMember.EXCLUDED
+                },
+            }
+        return {"mode": mode, "vlans": vlans, "ports": ports}
+
+    def _fetch_vlan_memberships(
+        self, vlan_ids: list[int]
+    ) -> dict[int, dict[int, VLANMember]]:
+        """
+        Read the port membership of every VLAN, one page per VLAN.
+
+        The membership page shows one VLAN. Another VLAN is shown by
+        replaying what the web UI's VLAN dropdown sends: the new VLAN_ID,
+        the shown VLAN as VLAN_ID_HD and its unchanged hiddenMem. The
+        shown VLAN of every response is checked before continuing, so a
+        mismatch never leads to a request carrying foreign membership data.
+        """
+        parser = self._page_parser
+        page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_MEMBERSHIP_TEMPLATES
+        )
+        shown = parser.parse_vlan_membership(page)
+        memberships = {shown["vlan_id"]: shown["cfg"]}
+        for vlan_id in vlan_ids:
+            if vlan_id in memberships:
+                continue
+            data = {
+                "VLAN_ID": str(vlan_id),
+                "VLAN_ID_HD": str(shown["vlan_id"]),
+                "hiddenMem": shown["hidden_mem"],
+            }
+            if shown["hash"]:
+                data["hash"] = shown["hash"]
+            template = self.switch_model.VLAN_MEMBERSHIP_SELECT_TEMPLATES[0]
+            page = self.fetch_page(
+                template["method"], template["url"].format(ip=self.host), data
+            )
+            try:
+                shown = parser.parse_vlan_membership(page)
+            except NetgearPlusPageParserError as error:
+                message = f"Could not read membership of VLAN {vlan_id}"
+                raise VLANStatusReadError(message) from error
+            if shown["vlan_id"] != vlan_id:
+                message = (
+                    f"Switch showed VLAN {shown['vlan_id']} instead of VLAN {vlan_id}"
+                )
+                raise VLANStatusReadError(message)
+            memberships[vlan_id] = shown["cfg"]
+        return memberships
 
     def set_vlan_mode(self, mode: str) -> bool:
         """Set vlan mode."""

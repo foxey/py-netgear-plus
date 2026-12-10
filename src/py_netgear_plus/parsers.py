@@ -3,7 +3,7 @@
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 import requests
 from lxml import html
@@ -414,6 +414,27 @@ class PageParser:
         """Parse VLAN status from the html page."""
         raise NotImplementedError
 
+    def parse_vlan_mode_enabled(self, page: Response | BaseResponse) -> bool:
+        """Return True when the VLAN mode shown on this page is enabled."""
+        raise NotImplementedError
+
+    def parse_vlan_ids(self, page: Response | BaseResponse) -> list[int]:
+        """Parse the configured VLAN IDs from the VLAN overview page."""
+        raise NotImplementedError
+
+    def parse_vlan_membership(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """
+        Parse a single-VLAN membership page.
+
+        Returns vlan_id (shown VLAN), hidden_mem (raw form value),
+        hash (form hash) and cfg (port -> VLANMember).
+        """
+        raise NotImplementedError
+
+    def parse_vlan_pvids(self, page: Response | BaseResponse) -> dict[int, int]:
+        """Parse port -> PVID from the PVID page."""
+        raise NotImplementedError
+
     def parse_port_settings(
         self, page: Response | BaseResponse
     ) -> dict[int, dict[str, Any]]:
@@ -601,9 +622,64 @@ class GS108E(PageParser):
 class GS108Ev3(PageParser):
     """Parser for the GS108Ev3 switch."""
 
+    # hiddenMem codes on 8021qMembe.htm. Note: tagged/untagged are swapped
+    # compared to the GS30x series (see VLANMember.web_code).
+    _VLAN_MEMBER_CODES: ClassVar[dict[str, VLANMember]] = {
+        "1": VLANMember.UNTAGGED,
+        "2": VLANMember.TAGGED,
+        "3": VLANMember.EXCLUDED,
+    }
+
     def __init__(self) -> None:
         """Initialize the GS108Ev3 parser."""
         super().__init__()
+
+    def parse_vlan_mode_enabled(self, page: Response | BaseResponse) -> bool:
+        """Return True when the 'Enable' radio of the status row is checked."""
+        tree = html.fromstring(page.content)
+        return bool(tree.xpath('//input[@name="status" and @value="Enable"]/@checked'))
+
+    def parse_vlan_ids(self, page: Response | BaseResponse) -> list[int]:
+        """Parse VLAN IDs from the vlanck<n> checkboxes on 8021qCf.htm."""
+        tree = html.fromstring(page.content)
+        return [
+            int(value)
+            for value in tree.xpath('//input[starts-with(@name, "vlanck")]/@value')
+            if value.isdigit()
+        ]
+
+    def parse_vlan_membership(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """Parse the VLAN currently shown on 8021qMembe.htm/.cgi."""
+        tree = html.fromstring(page.content)
+        selected = tree.xpath('//select[@id="vlanIdOption"]/option[@selected]/@value')
+        hidden_mem = get_first_value(tree, '//input[@id="hiddenMem"]') or ""
+        if not selected or not selected[0].isdigit():
+            message = "No VLAN selected on membership page"
+            raise NetgearPlusPageParserError(message)
+        if not hidden_mem or any(c not in self._VLAN_MEMBER_CODES for c in hidden_mem):
+            message = f"Unexpected VLAN membership value {hidden_mem!r}"
+            raise NetgearPlusPageParserError(message)
+        return {
+            "vlan_id": int(selected[0]),
+            "hidden_mem": hidden_mem,
+            "hash": next(iter(tree.xpath('//input[@id="hash"]/@value')), None),
+            "cfg": {
+                port: self._VLAN_MEMBER_CODES[code]
+                for port, code in enumerate(hidden_mem, 1)
+            },
+        }
+
+    def parse_vlan_pvids(self, page: Response | BaseResponse) -> dict[int, int]:
+        """Parse port -> PVID from portPVID.htm."""
+        tree = html.fromstring(page.content)
+        pvids = {}
+        for row in tree.xpath('//tr[@class="portID"]'):
+            cells = row.xpath("./td")
+            port_text = cells[1].text_content().strip()
+            pvid_text = cells[2].text_content().strip()
+            if port_text.isdigit() and pvid_text.isdigit():
+                pvids[int(port_text)] = int(pvid_text)
+        return pvids
 
 
 class GS108Ev4(PageParser):
