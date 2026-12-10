@@ -135,7 +135,9 @@ class AutodetectedSwitchModel:
     VLAN_MODE_STATUS_TEMPLATES: ClassVar[dict[str, list]] = {}
     VLAN_MEMBERSHIP_TEMPLATES: ClassVar = []
     VLAN_MEMBERSHIP_SELECT_TEMPLATES: ClassVar = []
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = []
     VLAN_PVID_STATUS_TEMPLATES: ClassVar = []
+    VLAN_MEMBER_CODES: ClassVar[dict[VLANMember, str]] = {}
     PORT_SETTINGS_TEMPLATES: ClassVar = []
     IP_CONFIG_TEMPLATES: ClassVar = []
     IP_CONFIG_SET_TEMPLATES: ClassVar = []
@@ -408,6 +410,41 @@ class GS108Ev3(AutodetectedSwitchModel):
     VLAN_PVID_STATUS_TEMPLATES: ClassVar = [
         {"method": "get", "url": "http://{ip}/portPVID.htm"}
     ]
+
+    # Write requests. Form fields are taken from the page loaded before
+    # (as the browser submits them); only the changed fields are replaced.
+    # Changing the mode erases the whole VLAN configuration of the switch.
+    VLAN_MODE_SET_TEMPLATES: ClassVar = [
+        {"mode": "adv8021Q", "method": "post", "url": "http://{ip}/8021qCf.cgi"},
+        {"mode": "bsc8021Q", "method": "post", "url": "http://{ip}/8021qBasic.cgi"},
+        {
+            "mode": "bscPotBsd",
+            "method": "post",
+            "url": "http://{ip}/portBasedBasic.cgi",
+        },
+        {
+            "mode": "advPotBsd",
+            "method": "post",
+            "url": "http://{ip}/portBasedAdvanced.cgi",
+        },
+    ]
+    # Add/Delete VLAN IDs on the overview page.
+    VLAN_ADVANCED_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/8021qCf.cgi"}
+    ]
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/8021qMembe.cgi"}
+    ]
+    VLAN_PVID_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/portPVID.cgi"}
+    ]
+    # hiddenMem codes of 8021qMembe.htm; tagged/untagged are swapped
+    # compared to the GS30x series (VLANMember.web_code).
+    VLAN_MEMBER_CODES: ClassVar[dict[VLANMember, str]] = {
+        VLANMember.UNTAGGED: "1",
+        VLANMember.TAGGED: "2",
+        VLANMember.EXCLUDED: "3",
+    }
 
 
 class GS108Ev4(AutodetectedSwitchModel):

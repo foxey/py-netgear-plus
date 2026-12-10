@@ -23,9 +23,11 @@ from .fetcher import (
 from .models import (
     MODELS,
     AutodetectedSwitchModel,
+    InvalidAdvancedVLANActionError,
     MultipleModelsDetectedError,
     PortNumberOutofRangeError,
     SwitchModelNotDetectedError,
+    UnknownVLANModeError,
     VLANMember,
 )
 from .parsers import NetgearPlusPageParserError, create_page_parser
@@ -672,44 +674,231 @@ class NetgearSwitchConnector:
         shown VLAN of every response is checked before continuing, so a
         mismatch never leads to a request carrying foreign membership data.
         """
-        parser = self._page_parser
-        page = self.fetch_page_from_templates(
-            self.switch_model.VLAN_MEMBERSHIP_TEMPLATES
-        )
-        shown = parser.parse_vlan_membership(page)
+        shown = self._show_vlan_membership()
         memberships = {shown["vlan_id"]: shown["cfg"]}
         for vlan_id in vlan_ids:
             if vlan_id in memberships:
                 continue
-            data = {
-                "VLAN_ID": str(vlan_id),
-                "VLAN_ID_HD": str(shown["vlan_id"]),
-                "hiddenMem": shown["hidden_mem"],
-            }
-            if shown["hash"]:
-                data["hash"] = shown["hash"]
-            template = self.switch_model.VLAN_MEMBERSHIP_SELECT_TEMPLATES[0]
-            page = self.fetch_page(
-                template["method"], template["url"].format(ip=self.host), data
-            )
-            try:
-                shown = parser.parse_vlan_membership(page)
-            except NetgearPlusPageParserError as error:
-                message = f"Could not read membership of VLAN {vlan_id}"
-                raise VLANStatusReadError(message) from error
-            if shown["vlan_id"] != vlan_id:
-                message = (
-                    f"Switch showed VLAN {shown['vlan_id']} instead of VLAN {vlan_id}"
-                )
-                raise VLANStatusReadError(message)
+            shown = self._select_vlan_membership(shown, vlan_id)
             memberships[vlan_id] = shown["cfg"]
         return memberships
+
+    def _post_template(
+        self, template: dict, data: dict[str, str]
+    ) -> Response | BaseResponse:
+        """Send data with the method and URL of a template."""
+        return self.fetch_page(
+            template["method"], template["url"].format(ip=self.host), data
+        )
+
+    def _show_vlan_membership(self, vlan_id: int | None = None) -> dict[str, Any]:
+        """Load the membership page, switched to vlan_id when given."""
+        page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_MEMBERSHIP_TEMPLATES
+        )
+        shown = self._page_parser.parse_vlan_membership(page)
+        shown["form"] = self._page_parser.parse_form_data(page)
+        if vlan_id is not None and shown["vlan_id"] != vlan_id:
+            shown = self._select_vlan_membership(shown, vlan_id)
+        return shown
+
+    def _select_vlan_membership(
+        self, shown: dict[str, Any], vlan_id: int
+    ) -> dict[str, Any]:
+        """Switch the membership page from the shown VLAN to vlan_id."""
+        data = {
+            **shown["form"],
+            "VLAN_ID": str(vlan_id),
+            "VLAN_ID_HD": str(shown["vlan_id"]),
+            "hiddenMem": shown["hidden_mem"],
+        }
+        page = self._post_template(
+            self.switch_model.VLAN_MEMBERSHIP_SELECT_TEMPLATES[0], data
+        )
+        try:
+            new_shown = self._page_parser.parse_vlan_membership(page)
+        except NetgearPlusPageParserError as error:
+            message = f"Could not read membership of VLAN {vlan_id}"
+            raise VLANStatusReadError(message) from error
+        if new_shown["vlan_id"] != vlan_id:
+            message = (
+                f"Switch showed VLAN {new_shown['vlan_id']} instead of VLAN {vlan_id}"
+            )
+            raise VLANStatusReadError(message)
+        new_shown["form"] = self._page_parser.parse_form_data(page)
+        return new_shown
+
+    def _vlan_members_code(self, ports_config: str | list | None) -> str:
+        """Translate a 'TUE...' ports_config into the switch's hiddenMem."""
+        ports = _normalize_ports(ports_config or "")
+        if len(ports) != self.switch_model.PORTS or not set(ports) <= {
+            m.value for m in VLANMember
+        }:
+            message = (
+                f"ports_config must have {self.switch_model.PORTS} characters "
+                f"out of T/U/E, got {ports_config!r}"
+            )
+            raise InvalidAdvancedVLANActionError(message)
+        codes = self.switch_model.VLAN_MEMBER_CODES
+        return "".join(codes[VLANMember(p)] for p in ports)
+
+    def _warn_vlan_write_failed(
+        self, what: str, response: Response | BaseResponse
+    ) -> None:
+        error = None
+        with suppress(Exception):
+            error = self._page_parser.parse_error(response)
+        _LOGGER.warning("%s was not applied by the switch (%s)", what, error)
+
+    def _set_vlan_id_from_pages(self, action: str, vlan_id: int) -> bool:
+        """Add or delete a VLAN ID on the advanced 802.1Q overview page."""
+        parser = self._page_parser
+        page = self.fetch_page_from_templates(self.switch_model.VLAN_STATUS_TEMPLATES)
+        if not parser.parse_vlan_mode_enabled(page):
+            message = "Advanced 802.1Q VLAN is not enabled"
+            raise InvalidAdvancedVLANActionError(message)
+        vlan_ids = parser.parse_vlan_ids(page)
+        # The status radio is enabled by JavaScript and always submitted.
+        data = {**parser.parse_form_data(page), "status": "Enable", "ACTION": action}
+        if action == "Add":
+            if vlan_id in vlan_ids:
+                _LOGGER.warning("VLAN %d already exists", vlan_id)
+                return False
+            data["ADD_VLANID"] = str(vlan_id)
+        else:
+            if vlan_id not in vlan_ids:
+                _LOGGER.warning("VLAN %d does not exist", vlan_id)
+                return False
+            data[f"vlanck{vlan_ids.index(vlan_id)}"] = str(vlan_id)
+        response = self._post_template(
+            self.switch_model.VLAN_ADVANCED_SET_TEMPLATES[0], data
+        )
+        self._loaded_switch_metadata = {}
+        page = self.fetch_page_from_templates(self.switch_model.VLAN_STATUS_TEMPLATES)
+        if (vlan_id in parser.parse_vlan_ids(page)) == (action == "Add"):
+            return True
+        self._warn_vlan_write_failed(f"{action} VLAN {vlan_id}", response)
+        return False
+
+    def _set_vlan_membership_from_pages(
+        self, vlan_id: int, ports_config: str | list | None
+    ) -> bool:
+        """Apply tagged/untagged/excluded ports of one VLAN."""
+        members = self._vlan_members_code(ports_config)
+        shown = self._show_vlan_membership(vlan_id)
+        if shown["hidden_mem"] == members:
+            return True
+        # Apply = the same form with VLAN_ID equal to VLAN_ID_HD.
+        data = {
+            **shown["form"],
+            "VLAN_ID": str(vlan_id),
+            "VLAN_ID_HD": str(vlan_id),
+            "hiddenMem": members,
+        }
+        response = self._post_template(
+            self.switch_model.VLAN_MEMBERSHIP_SET_TEMPLATES[0], data
+        )
+        self._loaded_switch_metadata = {}
+        if self._show_vlan_membership(vlan_id)["hidden_mem"] == members:
+            return True
+        self._warn_vlan_write_failed(f"Membership of VLAN {vlan_id}", response)
+        return False
+
+    def _set_advanced_vlan_from_pages(
+        self, action: str, vlan_id: int, ports_config: str | list | None
+    ) -> bool:
+        """Add/edit/delete a VLAN on models with one membership page per VLAN."""
+        max_vlan_id = 4094
+        if not 1 <= vlan_id <= max_vlan_id:
+            message = f"VLAN ID {vlan_id} is not in [1;4094]"
+            raise InvalidAdvancedVLANActionError(message)
+        if action == "Add":
+            if ports_config is not None:
+                self._vlan_members_code(ports_config)  # validate before writing
+            if not self._set_vlan_id_from_pages("Add", vlan_id):
+                return False
+            if ports_config is None:
+                return True
+            return self._set_vlan_membership_from_pages(vlan_id, ports_config)
+        if action == "Apply":
+            return self._set_vlan_membership_from_pages(vlan_id, ports_config)
+        if action == "Delete":
+            return self._set_vlan_id_from_pages("Delete", vlan_id)
+        message = f"Unknown VLAN action {action!r}"
+        raise InvalidAdvancedVLANActionError(message)
+
+    def _set_vlan_pvid_from_pages(self, port_idx: int, vlan_id: int) -> bool:
+        """Set the PVID of one port on the PVID page."""
+        if not 1 <= port_idx <= self.switch_model.PORTS:
+            message = (
+                f"Invalid port, it should be between 1 and {self.switch_model.PORTS}."
+            )
+            raise PortNumberOutofRangeError(message)
+        parser = self._page_parser
+        page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_PVID_STATUS_TEMPLATES
+        )
+        if parser.parse_vlan_pvids(page).get(port_idx) == vlan_id:
+            return True
+        # The pvid field is enabled by JavaScript once a port is ticked.
+        data = {
+            **parser.parse_form_data(page),
+            f"port{port_idx}": "checked",
+            "pvid": str(vlan_id),
+        }
+        response = self._post_template(
+            self.switch_model.VLAN_PVID_SET_TEMPLATES[0], data
+        )
+        self._loaded_switch_metadata = {}
+        page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_PVID_STATUS_TEMPLATES
+        )
+        if parser.parse_vlan_pvids(page).get(port_idx) == vlan_id:
+            return True
+        self._warn_vlan_write_failed(f"PVID {vlan_id} on port {port_idx}", response)
+        return False
+
+    def _set_vlan_mode_from_pages(self, mode: str) -> bool:
+        """
+        Enable a VLAN mode, or disable the current one for 'noVlan'.
+
+        The switch erases the whole VLAN configuration on a mode change.
+        """
+        status_page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_STATUS_TEMPLATES
+        )
+        current = self._vlan_mode_from_pages(status_page)
+        if current == mode:
+            return True
+        target, status = (current, "Disable") if mode == "noVlan" else (mode, "Enable")
+        templates = {t["mode"]: t for t in self.switch_model.VLAN_MODE_SET_TEMPLATES}
+        if target not in templates:
+            message = f'Mode "{mode}" not in {["noVlan", *templates]}.'
+            raise UnknownVLANModeError(message)
+        mode_pages = {
+            "adv8021Q": self.switch_model.VLAN_STATUS_TEMPLATES,
+            **self.switch_model.VLAN_MODE_STATUS_TEMPLATES,
+        }
+        page = self.fetch_page_from_templates(mode_pages[target])
+        data = {**self._page_parser.parse_form_data(page), "status": status}
+        response = self._post_template(templates[target], data)
+        self._loaded_switch_metadata = {}
+        time.sleep(self.VLAN_MODE_SETTLE_SECONDS)
+        status_page = self.fetch_page_from_templates(
+            self.switch_model.VLAN_STATUS_TEMPLATES
+        )
+        if self._vlan_mode_from_pages(status_page) == mode:
+            return True
+        self._warn_vlan_write_failed(f"VLAN mode {mode}", response)
+        return False
 
     def set_vlan_mode(self, mode: str) -> bool:
         """Set vlan mode."""
         if not self.switch_model.VLAN_MODE_SET_TEMPLATES:
             message = "VLAN mode cannot be changed on this model"
             raise NotImplementedError(message)
+        if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
+            return self._set_vlan_mode_from_pages(mode)
 
         for template in self.switch_model.VLAN_MODE_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)
@@ -788,6 +977,8 @@ class NetgearSwitchConnector:
         if not self.switch_model.VLAN_ADVANCED_SET_TEMPLATES:
             message = "VLAN advanced parameters cannot be changed on this model"
             raise NotImplementedError(message)
+        if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
+            return self._set_advanced_vlan_from_pages(action, vlan_id, ports_config)
 
         for template in self.switch_model.VLAN_ADVANCED_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)
@@ -830,6 +1021,8 @@ class NetgearSwitchConnector:
         if not self.switch_model.VLAN_PVID_SET_TEMPLATES:
             message = "VLAN pvid parameters cannot be changed on this model"
             raise NotImplementedError(message)
+        if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
+            return self._set_vlan_pvid_from_pages(port_idx, vlan_id)
 
         for template in self.switch_model.VLAN_PVID_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)

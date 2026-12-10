@@ -10,6 +10,7 @@ from lxml import html
 from requests import Response
 
 from .fetcher import BaseResponse
+from .models import GS108Ev3 as GS108Ev3Model
 from .models import VLANMember
 from .utils import get_all_child_classes_dict
 
@@ -414,6 +415,21 @@ class PageParser:
         """Parse VLAN status from the html page."""
         raise NotImplementedError
 
+    def parse_form_data(self, page: Response | BaseResponse) -> dict[str, str]:
+        """
+        Return the fields the page's first form would submit in a browser.
+
+        Disabled fields, unchecked checkboxes/radios and unnamed fields are
+        left out. Fields enabled by JavaScript at page load are not known
+        here and must be added by the caller.
+        """
+        if not page.content:
+            return {}
+        forms = html.fromstring(page.content).forms
+        if not forms:
+            return {}
+        return {name: value for name, value in forms[0].form_values() if name}
+
     def parse_vlan_mode_enabled(self, page: Response | BaseResponse) -> bool:
         """Return True when the VLAN mode shown on this page is enabled."""
         raise NotImplementedError
@@ -622,12 +638,9 @@ class GS108E(PageParser):
 class GS108Ev3(PageParser):
     """Parser for the GS108Ev3 switch."""
 
-    # hiddenMem codes on 8021qMembe.htm. Note: tagged/untagged are swapped
-    # compared to the GS30x series (see VLANMember.web_code).
+    # hiddenMem code -> membership on 8021qMembe.htm
     _VLAN_MEMBER_CODES: ClassVar[dict[str, VLANMember]] = {
-        "1": VLANMember.UNTAGGED,
-        "2": VLANMember.TAGGED,
-        "3": VLANMember.EXCLUDED,
+        code: member for member, code in GS108Ev3Model.VLAN_MEMBER_CODES.items()
     }
 
     def __init__(self) -> None:

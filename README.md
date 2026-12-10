@@ -102,6 +102,7 @@ ngp-cli poe status       # PoE config and live status per port (PoE models)
 ngp-cli poe off 7        # disable / enable / power-cycle PoE on a port
 ngp-cli poe on 7
 ngp-cli poe cycle 7
+ngp-cli vlan status      # 802.1Q VLANs, port membership and PVIDs (GS30xEP(P), GS108Ev3)
 ngp-cli logout
 ngp-cli -h
 ```

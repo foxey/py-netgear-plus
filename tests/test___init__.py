@@ -1143,10 +1143,13 @@ class _FakeGS108Ev3VLANs:
     ``vlans`` maps VLAN ID -> hiddenMem (1=untagged, 2=tagged, 3=excluded),
     ``pvids`` maps port -> PVID. Without arguments the captured default
     pages (VLAN 1 untagged on all ports, PVID 1) are served unchanged.
-    A POST to 8021qMembe.cgi answers like the switch does when another VLAN
-    is picked in the dropdown; ``shown_instead`` makes it answer with a
-    different VLAN than requested.
+    POSTs change the state like the switch's forms do. A POST to
+    8021qMembe.cgi with VLAN_ID != VLAN_ID_HD only switches the shown VLAN;
+    ``shown_instead`` makes it answer with a different VLAN than requested.
+    ``ignore_writes`` makes the switch accept but not apply any change.
     """
+
+    MODE_PAGES = ("8021qCf.htm", "portBsdBsc.htm", "portBsdAdv.htm")
 
     def __init__(
         self,
@@ -1154,12 +1157,16 @@ class _FakeGS108Ev3VLANs:
         pvids: dict[int, int] | None = None,
         shown_instead: dict[int, int] | None = None,
         disabled_pages: tuple[str, ...] = (),
+        *,
+        ignore_writes: bool = False,
     ) -> None:
         self.vlans = vlans or {1: "11111111"}
         self.pvids = pvids or {}
         self.shown_instead = shown_instead or {}
         self.disabled_pages = disabled_pages
+        self.ignore_writes = ignore_writes
         self.posts: list[dict] = []
+        self.post_pages: list[str] = []
 
     def _read(self, page_name: str) -> str:
         if page_name in self.disabled_pages:
@@ -1168,11 +1175,18 @@ class _FakeGS108Ev3VLANs:
 
     def _overview(self) -> str:
         page = self._read("8021qCf.htm")
+        if "8021qCf.htm" in self.disabled_pages:
+            return page
         row = re.search(r'<tr class="vlanID".*?</tr>\n', page, re.DOTALL)
         assert row
         rows = "".join(
-            row.group(0).replace('value="1"', f'value="{vlan_id}"')
-            for vlan_id in self.vlans
+            row.group(0)
+            .replace('value="1"', f'value="{vlan_id}"')
+            .replace('name="vlanck0"', f'name="vlanck{index}"')
+            for index, vlan_id in enumerate(self.vlans)
+        )
+        page = page.replace(
+            "name='vlanNum' value='1'", f"name='vlanNum' value='{len(self.vlans)}'"
         )
         return page.replace(row.group(0), rows)
 
@@ -1197,6 +1211,42 @@ class _FakeGS108Ev3VLANs:
             page,
         )
 
+    def _post_overview(self, data: dict) -> None:
+        if data.get("ACTION") == "Add":
+            self.vlans[int(data["ADD_VLANID"])] = "33333333"
+            self.vlans = dict(sorted(self.vlans.items()))
+        elif data.get("ACTION") == "Delete":
+            for key, value in data.items():
+                if key.startswith("vlanck"):
+                    del self.vlans[int(value)]
+        elif data.get("status") == "Disable":
+            self.disabled_pages = self.MODE_PAGES
+        elif data.get("status") == "Enable":  # mode change erases all VLANs
+            self.disabled_pages = ()
+            self.vlans, self.pvids = {1: "11111111"}, {}
+
+    def _post(self, page_name: str, data: dict) -> str:
+        self.posts.append(dict(data))
+        self.post_pages.append(page_name)
+        apply = not self.ignore_writes
+        if page_name == "8021qMembe.cgi":
+            requested = int(data["VLAN_ID"])
+            if data["VLAN_ID_HD"] != data["VLAN_ID"]:  # dropdown change
+                return self._membership(self.shown_instead.get(requested, requested))
+            if apply:
+                self.vlans[requested] = data["hiddenMem"]
+            return self._membership(requested)
+        if page_name == "8021qCf.cgi":
+            if apply:
+                self._post_overview(data)
+            return self._overview()
+        assert page_name == "portPVID.cgi"
+        if apply:
+            for key in data:
+                if key.startswith("port") and key[4:].isdigit():
+                    self.pvids[int(key[4:])] = int(data["pvid"])
+        return self._pvids()
+
     def fetch_page(
         self,
         method: str,
@@ -1207,10 +1257,7 @@ class _FakeGS108Ev3VLANs:
         del headers
         page_name = url.rsplit("/", 1)[-1]
         if method == "post":
-            assert page_name == "8021qMembe.cgi"
-            self.posts.append(dict(data))
-            requested = int(data["VLAN_ID"])
-            content = self._membership(self.shown_instead.get(requested, requested))
+            content = self._post(page_name, data)
         elif page_name in self.disabled_pages:
             content = self._read(page_name)
         elif page_name == "8021qCf.htm":
@@ -1233,6 +1280,7 @@ class _FakeGS108Ev3VLANs:
         connector.switch_model = GS108Ev3()
         connector._page_parser = create_page_parser("GS108Ev3")
         connector.fetch_page = self.fetch_page  # type: ignore[method-assign]
+        connector.VLAN_MODE_SETTLE_SECONDS = 0
         return connector
 
 
@@ -1314,6 +1362,153 @@ def test_vlan_status_gs108ev3_no_vlan_mode() -> None:
         "vlans": {},
         "ports": {},
     }
+
+
+GS108EV3_HASH = "deadbeefdeadbeefdeadbeefdeadbeef"
+
+
+def test_add_vlan_gs108ev3() -> None:
+    """Add creates the VLAN ID, then applies its port membership."""
+    switch = _FakeGS108Ev3VLANs()
+    assert switch.connector().add_vlan(10, None, "TEEEEEEU")
+
+    assert switch.vlans == {1: "11111111", 10: "23333331"}
+    # Add, show VLAN 10, apply, show VLAN 10 again to verify.
+    assert switch.post_pages == ["8021qCf.cgi"] + ["8021qMembe.cgi"] * 3
+    assert switch.posts[3]["VLAN_ID_HD"] == "1"
+    # Same fields the browser submits on 'Add'.
+    assert switch.posts[0] == {
+        "status": "Enable",
+        "hiddVlan": "",
+        "ADD_VLANID": "10",
+        "vlanNum": "1",
+        "hash": GS108EV3_HASH,
+        "ACTION": "Add",
+    }
+    # Switch the membership page to VLAN 10, then apply.
+    assert switch.posts[1]["VLAN_ID"] == "10"
+    assert switch.posts[1]["VLAN_ID_HD"] == "1"
+    assert switch.posts[1]["hiddenMem"] == "11111111"
+    assert switch.posts[2] == {
+        "VLAN_ID": "10",
+        "VLAN_ID_HD": "10",
+        "hiddenMem": "23333331",
+        "hash": GS108EV3_HASH,
+    }
+
+
+def test_add_existing_vlan_gs108ev3_fails() -> None:
+    """Adding a VLAN ID that exists sends nothing."""
+    switch = _FakeGS108Ev3VLANs(vlans={1: "11111111", 10: "33333333"})
+    assert not switch.connector().add_vlan(10, None, "TEEEEEEU")
+    assert switch.posts == []
+
+
+def test_edit_vlan_gs108ev3() -> None:
+    """Edit only rewrites the membership; unchanged membership sends nothing."""
+    switch = _FakeGS108Ev3VLANs(vlans={1: "11111111", 10: "33333333"})
+    connector = switch.connector()
+    assert connector.edit_vlan(10, None, ["Tagged", "Untagged"] + ["Excluded"] * 6)
+    assert switch.vlans[10] == "21333333"
+    assert switch.vlans[1] == "11111111"
+
+    switch.posts.clear()
+    assert connector.edit_vlan(10, None, "TUEEEEEE")
+    assert all(p["VLAN_ID"] != p["VLAN_ID_HD"] for p in switch.posts)
+
+
+@pytest.mark.parametrize("ports_config", [None, "TUE", "TUEEEEEX", "TUEEEEEEE"])
+def test_edit_vlan_gs108ev3_rejects_invalid_ports(ports_config: str | None) -> None:
+    """Invalid ports_config raises before anything is sent."""
+    from py_netgear_plus.models import InvalidAdvancedVLANActionError  # noqa: PLC0415
+
+    switch = _FakeGS108Ev3VLANs()
+    with pytest.raises(InvalidAdvancedVLANActionError):
+        switch.connector().edit_vlan(1, None, ports_config)
+    with pytest.raises(InvalidAdvancedVLANActionError):
+        switch.connector().add_vlan(10, None, ports_config or "TUE")
+    assert switch.posts == []
+
+
+def test_remove_vlan_gs108ev3() -> None:
+    """Delete ticks the row of the VLAN like the browser does."""
+    switch = _FakeGS108Ev3VLANs(vlans={1: "11111111", 10: "33333333", 20: "33333333"})
+    connector = switch.connector()
+    assert connector.remove_vlan(10)
+    assert list(switch.vlans) == [1, 20]
+    assert switch.posts == [
+        {
+            "status": "Enable",
+            "hiddVlan": "",
+            "ADD_VLANID": "",
+            "vlanNum": "3",
+            "vlanck1": "10",
+            "hash": GS108EV3_HASH,
+            "ACTION": "Delete",
+        }
+    ]
+    assert not connector.remove_vlan(10)  # no longer exists
+    assert len(switch.posts) == 1
+
+
+def test_set_vlan_pvid_gs108ev3() -> None:
+    """PVID is set for the ticked port only."""
+    switch = _FakeGS108Ev3VLANs(vlans={1: "11111111", 10: "33333331"})
+    connector = switch.connector()
+    assert connector.set_vlan_pvid(8, 10)
+    assert switch.pvids == {8: 10}
+    assert switch.posts == [{"port8": "checked", "pvid": "10", "hash": GS108EV3_HASH}]
+    assert connector.set_vlan_pvid(8, 10)  # unchanged: nothing sent
+    assert len(switch.posts) == 1
+
+
+def test_vlan_writes_gs108ev3_report_ignored_changes() -> None:
+    """A change the switch did not apply is reported as failure."""
+    switch = _FakeGS108Ev3VLANs(
+        vlans={1: "11111111", 10: "33333333"}, ignore_writes=True
+    )
+    connector = switch.connector()
+    assert not connector.add_vlan(20)
+    assert not connector.edit_vlan(10, None, "TEEEEEEU")
+    assert not connector.remove_vlan(10)
+    assert not connector.set_vlan_pvid(8, 10)
+    assert not connector.set_vlan_mode("noVlan")
+
+
+def test_set_vlan_mode_gs108ev3() -> None:
+    """Disable advanced 802.1Q for noVlan; same mode sends nothing."""
+    switch = _FakeGS108Ev3VLANs()
+    connector = switch.connector()
+    assert connector.set_vlan_mode("adv8021Q")
+    assert switch.posts == []
+
+    assert connector.set_vlan_mode("noVlan")
+    assert switch.post_pages == ["8021qCf.cgi"]
+    assert switch.posts[0]["status"] == "Disable"
+    assert "ACTION" not in switch.posts[0] or switch.posts[0]["ACTION"] == ""
+    assert connector.vlan_status()["mode"] == "noVlan"
+
+
+def test_apply_vlan_config_gs108ev3() -> None:
+    """End to end: reconcile the default state against a desired config."""
+    switch = _FakeGS108Ev3VLANs()
+    connector = switch.connector()
+    summary = connector.apply_vlan_config(
+        {
+            "mode": "adv8021Q",
+            "vlans": {
+                1: {"ports_config": "UUUUUUUE"},
+                10: {"ports_config": "TEEEEEEU"},
+            },
+            "pvids": {8: 10},
+        }
+    )
+    assert summary["added"] == [10]
+    assert summary["edited"] == [1]
+    assert summary["pvids_set"] == [(8, 10)]
+    assert summary["failed"] == []
+    assert switch.vlans == {1: "11111113", 10: "23333331"}
+    assert switch.pvids == {8: 10}
 
 
 def test_vlan_calls_raise_on_unsupported_model() -> None:
@@ -1686,7 +1881,8 @@ def test_capability_matrix() -> None:
         assert m.has_password_change(), cls.__name__
     for cls in expected_false:
         m = cls()
-        assert not m.has_vlan_support(), cls.__name__
+        assert m.has_vlan_support() == (cls is GS108Ev3), cls.__name__
+        assert m.has_vlan_status() == (cls is GS108Ev3), cls.__name__
         assert not m.has_port_naming(), cls.__name__
         assert not m.has_ip_config(), cls.__name__
         assert not m.has_password_change(), cls.__name__
