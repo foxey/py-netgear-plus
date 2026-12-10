@@ -1,0 +1,45 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+<title>Port Status</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+<link rel="stylesheet" type="text/css" href="style.css?v1.10">
+<script  src="frame.js?v1.10" type="text/javascript"></script>
+<script  src="function.js?v1.10" type="text/javascript"></script>
+</head>
+<body onload="initTableCss(); initErrMsg('Port Status');">
+<form method="post" action="status.cgi">
+<table class="detailsAreaContainer">
+<tr>
+<td><table class="tableStyle">
+<tr>
+<script>tbhdrTable('Port Status','portStatus')</script>
+</tr>
+<tr><td class="topTitleBottomBar" colspan="2"></td></tr>
+<tr><td class="paddingsubSectionBodyNone" colspan="2"><table class="tableStyle" style="width:745px;">
+<tr><td>Please wait...</td></tr>
+</table>
+</td></tr>
+</table>
+</td></tr>
+<input type=hidden name='err_msg' id='err_msg' value='' disabled>
+</form>
+<script>
+var str = CreateButtons('button','Refresh','javaScript:void(0)','btn_Refresh','off');
+str += CreateButtons('button','Apply','javaScript:void(0)','btn_Apply','off');
+PaintButtons(str);
+function resetPage()
+{
+var url = window.location.href;
+if(url != null && typeof(url) != undefined){
+var mainUrl = top.frames["maincontent"].location.href;
+top.frames["maincontent"].location.href=mainUrl.substring(0,mainUrl.lastIndexOf("/"))+"/status.htm";
+}
+else
+{alert("Refresh to reload.");}}
+window.setTimeout("resetPage()",6000);
+</script>
+</head>
+</html>
+
