@@ -75,7 +75,7 @@ PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP) also expose pe
 | GS316EP   | 16    | V1.0.4.4                               |                     |
 | GS316EPP  | 16    | V1.0.4.4                               |                     |
 | JGS516PE  | 16    | V2.6.0.48                              |                     |
-| JGS24Ev2  | 24    | V2.6.0.48                              |                     |
+| JGS524Ev2 | 24    | V2.6.0.48                              |                     |
 | MS305E    | 5     | v1.0.0.9                               |                     |
 | MS308E    | 8     | v1.0.0.9                               |                     |
 | XS512EM   | 12    | V1.0.2.8                               |                     |
@@ -102,6 +102,7 @@ ngp-cli poe status       # PoE config and live status per port (PoE models)
 ngp-cli poe off 7        # disable / enable / power-cycle PoE on a port
 ngp-cli poe on 7
 ngp-cli poe cycle 7
+ngp-cli vlan status      # 802.1Q VLANs, port membership and PVIDs (GS30xEP(P), GS108Ev3, JGS524Ev2)
 ngp-cli logout
 ngp-cli -h
 ```

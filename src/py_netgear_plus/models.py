@@ -128,6 +128,24 @@ class AutodetectedSwitchModel:
     VLAN_MODE_SET_TEMPLATES: ClassVar = []
     VLAN_ADVANCED_SET_TEMPLATES: ClassVar = []
     VLAN_PVID_SET_TEMPLATES: ClassVar = []
+    # Models whose VLAN state is spread over several pages (one membership
+    # page per VLAN) set these; vlan_status() then assembles the result
+    # instead of parsing VLAN_STATUS_TEMPLATES alone. VLAN_STATUS_TEMPLATES
+    # must then point to the advanced 802.1Q page.
+    VLAN_MODE_STATUS_TEMPLATES: ClassVar[dict[str, list]] = {}
+    VLAN_MEMBERSHIP_TEMPLATES: ClassVar = []
+    VLAN_MEMBERSHIP_SELECT_TEMPLATES: ClassVar = []
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = []
+    VLAN_PVID_STATUS_TEMPLATES: ClassVar = []
+    VLAN_MEMBER_CODES: ClassVar[dict[VLANMember, str]] = {}
+    # "jgs": VLAN writes are checked and verified against the VLAN page.
+    VLAN_WRITE_STYLE: ClassVar = ""
+    # Verify switch_port by reading the port status back.
+    SWITCH_PORT_VERIFY_BY_STATUS: ClassVar = False
+    # Form field that keeps the port's current description in switch_port.
+    SWITCH_PORT_DESCRIPTION_FIELD: ClassVar = "DESCRIPTION"
+    # Form field for the flow control setting kept on a port switch (None: not sent)
+    SWITCH_PORT_FLOW_CONTROL_FIELD: ClassVar[str | None] = "FLOW_CONTROL"
     PORT_SETTINGS_TEMPLATES: ClassVar = []
     IP_CONFIG_TEMPLATES: ClassVar = []
     IP_CONFIG_SET_TEMPLATES: ClassVar = []
@@ -206,6 +224,14 @@ class AutodetectedSwitchModel:
             and self.VLAN_ADVANCED_SET_TEMPLATES
             and self.VLAN_PVID_SET_TEMPLATES
         )
+
+    def has_vlan_status(self) -> bool:
+        """Return true when the VLAN configuration can be read."""
+        return bool(self.VLAN_STATUS_TEMPLATES)
+
+    def has_ip_config_status(self) -> bool:
+        """Return true when the IP/DHCP configuration can be read."""
+        return bool(self.IP_CONFIG_TEMPLATES)
 
     def has_port_naming(self) -> bool:
         """Return true when ports can be renamed."""
@@ -373,6 +399,87 @@ class GS108Ev3(AutodetectedSwitchModel):
         }
     ]
     ALLOWED_COOKIE_TYPES: ClassVar = ["GS108SID", "SID"]
+    SWITCH_PORT_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/status.cgi",
+            "params": {"hash": "_client_hash"},
+        }
+    ]
+    # Read only: switch_info.htm also holds the switch name form.
+    IP_CONFIG_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/switch_info.htm"}
+    ]
+
+    # Advanced 802.1Q VLAN overview (enable state + VLAN IDs).
+    VLAN_STATUS_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/8021qCf.htm"}
+    ]
+    # Checked in order when advanced 802.1Q is disabled.
+    VLAN_MODE_STATUS_TEMPLATES: ClassVar[dict[str, list]] = {
+        "bsc8021Q": [{"method": "get", "url": "http://{ip}/8021qBasic.htm"}],
+        "bscPotBsd": [{"method": "get", "url": "http://{ip}/portBsdBsc.htm"}],
+        "advPotBsd": [{"method": "get", "url": "http://{ip}/portBsdAdv.htm"}],
+    }
+    # Shows the tagged/untagged membership of one VLAN at a time.
+    VLAN_MEMBERSHIP_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/8021qMembe.htm"}
+    ]
+    # Same request the web UI sends when another VLAN is picked in the
+    # VLAN ID dropdown (VLAN_ID differs from VLAN_ID_HD, hiddenMem unchanged).
+    VLAN_MEMBERSHIP_SELECT_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/8021qMembe.cgi"}
+    ]
+    VLAN_PVID_STATUS_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/portPVID.htm"}
+    ]
+
+    # Write requests. Form fields are taken from the page loaded before
+    # (as the browser submits them); only the changed fields are replaced.
+    # Changing the mode erases the whole VLAN configuration of the switch.
+    VLAN_MODE_SET_TEMPLATES: ClassVar = [
+        {"mode": "adv8021Q", "method": "post", "url": "http://{ip}/8021qCf.cgi"},
+        {"mode": "bsc8021Q", "method": "post", "url": "http://{ip}/8021qBasic.cgi"},
+        {
+            "mode": "bscPotBsd",
+            "method": "post",
+            "url": "http://{ip}/portBasedBasic.cgi",
+        },
+        {
+            "mode": "advPotBsd",
+            "method": "post",
+            "url": "http://{ip}/portBasedAdvanced.cgi",
+        },
+    ]
+    # Add/Delete VLAN IDs on the overview page.
+    VLAN_ADVANCED_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/8021qCf.cgi"}
+    ]
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/8021qMembe.cgi"}
+    ]
+    VLAN_PVID_SET_TEMPLATES: ClassVar = [
+        {"method": "post", "url": "http://{ip}/portPVID.cgi"}
+    ]
+    # hiddenMem codes of 8021qMembe.htm; tagged/untagged are swapped
+    # compared to the GS30x series (VLANMember.web_code).
+    VLAN_MEMBER_CODES: ClassVar[dict[VLANMember, str]] = {
+        VLANMember.UNTAGGED: "1",
+        VLANMember.TAGGED: "2",
+        VLANMember.EXCLUDED: "3",
+    }
+
+    def get_switch_port_data(self, port: int, state: str) -> dict:
+        """
+        Build form data for switching a port via the SPEED field.
+
+        SPEED 1 = Auto, 2 = Disable. The connector adds the port's current
+        FLOW_CONTROL, as the web UI does when a port is ticked.
+        """
+        return {
+            f"port{port}": "checked",
+            "SPEED": 1 if state == "on" else 2,
+        }
 
 
 class GS108Ev4(AutodetectedSwitchModel):
@@ -1068,6 +1175,130 @@ class JGS524Ev2(JGSxxxSeries):
         ("check_login_form_rand", [False]),
         ("parse_first_script_tag", ["JGS524Ev2"]),
     ]
+
+    # Every form is built by jsFuncs.js createSubmitForm(): submitId and
+    # secureRand first, the page's fields, submitEnd last. secureRand is the
+    # session token also used as client hash.
+    _SECURE_RAND: ClassVar = {"secureRand": "_client_hash"}
+
+    SWITCH_PORT_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/status_status.htm",
+            "params": _SECURE_RAND,
+        }
+    ]
+    # The switch confirms nothing in its reply; read the port status back.
+    SWITCH_PORT_VERIFY_BY_STATUS: ClassVar = True
+    SWITCH_PORT_DESCRIPTION_FIELD: ClassVar = "description"
+    SWITCH_PORT_FLOW_CONTROL_FIELD: ClassVar[str | None] = None  # flow 255 = keep
+    # Read only: IP settings are part of sysGeneInfor on the switch info page.
+    IP_CONFIG_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/config/status_switch_info.htm"}
+    ]
+
+    # The advanced 802.1Q page holds mode, all VLAN memberships and PVIDs.
+    VLAN_STATUS_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm"}
+    ]
+    VLAN_MODE_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm",
+            "params": _SECURE_RAND,
+        }
+    ]
+    VLAN_ADVANCED_SET_TEMPLATES: ClassVar = VLAN_MODE_SET_TEMPLATES
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_vlan_membership.htm",
+            "params": _SECURE_RAND,
+        }
+    ]
+    VLAN_PVID_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_pvid.htm",
+            "params": _SECURE_RAND,
+        }
+    ]
+    # VLAN writes are built from the state read before (see connector).
+    VLAN_WRITE_STYLE: ClassVar = "jgs"
+
+    @staticmethod
+    def _jgs_form(submit_id: str, fields: list[tuple[str, str]]) -> dict:
+        """Form data in the order the web UI submits it."""
+        return {
+            "submitId": submit_id,
+            "secureRand": "",
+            **dict(fields),
+            "submitEnd": "",
+        }
+
+    def get_switch_port_data(self, port: int, state: str) -> dict:
+        """
+        Build form data for switching a port on status_status.htm.
+
+        speed 0 = Disable, 1 = Auto; flow 255 = unchanged. The connector puts
+        the port's current description into 'description' (sent by the UI).
+        """
+        return self._jgs_form(
+            "sysStatus",
+            [
+                ("speed", "1" if state == "on" else "0"),
+                ("flow", "255"),
+                ("description", ""),
+                ("port", str(port)),
+            ],
+        )
+
+    def get_vlan_mode_data(self, mode: str) -> dict:
+        """Enable (adv8021Q) or disable (noVlan) advanced 802.1Q VLAN."""
+        values = {"adv8021Q": "Enable", "noVlan": "Disable"}
+        if mode not in values:
+            message = f'Mode "{mode}" not in {list(values)}.'
+            raise UnknownVLANModeError(message)
+        return self._jgs_form(
+            "vlanDot1VidCfg",
+            [
+                ("aDot1VLAN", values[mode]),
+                ("changeType", "1"),
+                ("confirmOK", "0"),
+                ("addVid", ""),
+            ],
+        )
+
+    def get_add_vlan_id_data(self, vlan_id: int) -> dict:
+        """Add a VLAN ID (as addVID() submits it)."""
+        return self._jgs_form(
+            "vlanDot1VidCfg",
+            [("changeType", "0"), ("confirmOK", "0"), ("addVid", str(vlan_id))],
+        )
+
+    def get_delete_vlan_id_data(self, vlan_id: int) -> dict:
+        """Delete a VLAN ID (as confirmToDelVid() submits it)."""
+        return self._jgs_form(
+            "vlanDot1VidCfg", [("changeType", "0"), ("delVid", str(vlan_id))]
+        )
+
+    def get_vlan_membership_data(self, vlan_id: int, ports_config: str) -> dict:
+        """Membership as bitmasks: port n is bit 1 << n."""
+        member = sum(1 << p for p, m in enumerate(ports_config, 1) if m != "E")
+        tag = sum(1 << p for p, m in enumerate(ports_config, 1) if m == "T")
+        return self._jgs_form(
+            "vlanDot1TagCfg",
+            [("vid", str(vlan_id)), ("member", str(member)), ("tag", str(tag))],
+        )
+
+    def get_pvid_data(self, port_idx: int, vlan_id: int) -> dict:
+        """Set the PVID of one port."""
+        if port_idx > self.PORTS or port_idx < 1:
+            message = f"Invalid port, it should be between 1 and {self.PORTS}."
+            raise PortNumberOutofRangeError(message)
+        return self._jgs_form(
+            "vlanDot1PvidCfg", [("port", str(port_idx)), ("pvid", str(vlan_id))]
+        )
 
 
 class JGS524PE(JGSxxxSeries):
