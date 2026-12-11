@@ -1580,6 +1580,112 @@ class JGSxxxSeries(PageParser):
             return error_msg[0].text
         return None
 
+    # vlanType on the VLAN pages
+    _VLAN_TYPES: ClassVar[dict[str, str]] = {
+        "1": "bscPotBsd",
+        "2": "advPotBsd",
+        "3": "bsc8021Q",
+        "4": "adv8021Q",
+    }
+    # LAG admin state, depending on the UI language
+    _DISABLED_TEXTS: ClassVar[set[str]] = {"disable", "deaktiviert"}
+
+    @staticmethod
+    def _js_string(text: str, name: str) -> str | None:
+        """Return the value of `var name = '...'` in the page."""
+        match = re.search(rf"\b{name}\s*=\s*'([^']*)'", text)
+        return match.group(1) if match else None
+
+    def parse_vlan_page(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """
+        Parse the 802.1Q VLAN variables of a dot1based_advanced_* page.
+
+        Returns mode (None when the page has no vlanType), vlans,
+        ports (pvid; 'all' is how the firmware writes PVID 4094),
+        lags (member ports of enabled LAGs), igmp_vlan and secure_rand.
+        """
+        text = page.content.decode("utf-8", "replace")
+        vlan_type = re.search(r"\bvlanType\s*=\s*(\d+)", text)
+        mode = None
+        if vlan_type:
+            mode = self._VLAN_TYPES.get(vlan_type.group(1), "noVlan")
+
+        vlans: dict[int, dict[str, Any]] = {}
+        for entry in filter(None, (self._js_string(text, "vlanMem") or "").split(",")):
+            vid, *members = entry.split("?")
+            cfg = {
+                port: VLANMember(m) if m else VLANMember.EXCLUDED
+                for port, m in enumerate(members, 1)
+            }
+            vlans[int(vid)] = {
+                "name": None,
+                "members": [p for p, m in cfg.items() if m != VLANMember.EXCLUDED],
+                "cfg": cfg,
+            }
+
+        pvid_text = self._js_string(text, "pvid") or self._js_string(text, "vlanGroup")
+        ports: dict[int, dict[str, Any]] = {}
+        for port, value in enumerate((pvid_text or "").split("?"), 1):
+            if not value:
+                continue
+            ports[port] = {
+                "name": None,
+                "pvid": 4094 if value == "all" else int(value),
+                "vlans": {
+                    vid: vlan["cfg"][port]
+                    for vid, vlan in vlans.items()
+                    if vlan["cfg"].get(port, VLANMember.EXCLUDED) != VLANMember.EXCLUDED
+                },
+            }
+
+        lags = []
+        for entry in re.findall(r"lagMemEntry\[\d+\]\s*=\s*'([^']*)'", text):
+            _, admin, members = [*entry.split("?"), "", ""][:3]
+            if admin.lower() not in self._DISABLED_TEXTS and members:
+                lags.append([int(p) for p in members.split(",") if p])
+
+        # igmpConf: the 6th field is the VLAN used by IGMP snooping
+        igmp_fields = [*(self._js_string(text, "igmpConf") or "").split("?"), *[""] * 6]
+        igmp_vlan = int(igmp_fields[5]) if igmp_fields[5].isdigit() else None
+
+        return {
+            "mode": mode,
+            "vlans": vlans,
+            "ports": ports,
+            "lags": lags,
+            "igmp_vlan": igmp_vlan,
+            "secure_rand": self._js_string(text, "secureRand"),
+        }
+
+    def parse_vlan_status(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """Parse the advanced 802.1Q VLAN page into a configuration dict."""
+        parsed = self.parse_vlan_page(page)
+        if parsed["mode"] != "adv8021Q":
+            if parsed["mode"] not in (None, "noVlan"):
+                _LOGGER.warning(
+                    "Mode description for %s not implemented", parsed["mode"]
+                )
+            return {"mode": parsed["mode"] or "noVlan", "vlans": {}, "ports": {}}
+        return {
+            "mode": parsed["mode"],
+            "vlans": parsed["vlans"],
+            "ports": parsed["ports"],
+        }
+
+    def parse_ip_config(self, page: Response | BaseResponse) -> dict[str, Any]:
+        """Parse IP/DHCP settings from sysGeneInfor (switch info page)."""
+        info = self._js_string(page.content.decode("utf-8", "replace"), "sysGeneInfor")
+        fields = (info or "").split("?")
+        if len(fields) < self.META_DATA_PARTS:
+            message = "sysGeneInfor not found or incomplete"
+            raise NetgearPlusPageParserError(message)
+        return {
+            "dhcp": fields[4] == "Enable",
+            "ip_address": fields[5],
+            "subnet_mask": fields[6],
+            "gateway": fields[7],
+        }
+
 
 class JGS516PE(JGSxxxSeries):
     """Parser for the JGS516EP switch."""

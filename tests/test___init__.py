@@ -140,8 +140,13 @@ MODELS_FOR_REBOOT = [
 ]
 
 TEST_MODELS = [model[0] for model in MODEL_PARAMETERS]
+# Models that confirm a port switch by reading the port status back are
+# covered by their own tests below.
 PORT_SWITCH_MODELS = [
-    switch_model for switch_model in TEST_MODELS if switch_model.SWITCH_PORT_TEMPLATES
+    switch_model
+    for switch_model in TEST_MODELS
+    if switch_model.SWITCH_PORT_TEMPLATES
+    and not switch_model.SWITCH_PORT_VERIFY_BY_STATUS
 ]
 
 

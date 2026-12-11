@@ -39,6 +39,8 @@ MAX_AUTHENTICATION_FAILURES = 3
 PORT_STATUS_CONNECTED = ["Aktiv", "Up", "UP", "CONNECTED"]
 PORT_MODUS_SPEED = ["Auto"]
 SWITCH_STATES = ["on", "off"]
+# Port speed setting "Disable" as shown by the web UI (English, German)
+PORT_DISABLED_TEXTS = {"disable", "deaktiviert"}
 FLOW_CONTROL = ["Enable", "Disable"]
 
 _LOGGER = logging.getLogger(__name__)
@@ -733,8 +735,8 @@ class NetgearSwitchConnector:
         new_shown["form"] = self._page_parser.parse_form_data(page)
         return new_shown
 
-    def _vlan_members_code(self, ports_config: str | list | None) -> str:
-        """Translate a 'TUE...' ports_config into the switch's hiddenMem."""
+    def _validate_ports_config(self, ports_config: str | list | None) -> str:
+        """Return ports_config as a 'TUE...' string of one letter per port."""
         ports = _normalize_ports(ports_config or "")
         if len(ports) != self.switch_model.PORTS or not set(ports) <= {
             m.value for m in VLANMember
@@ -744,8 +746,171 @@ class NetgearSwitchConnector:
                 f"out of T/U/E, got {ports_config!r}"
             )
             raise InvalidAdvancedVLANActionError(message)
+        return ports
+
+    def _vlan_members_code(self, ports_config: str | list | None) -> str:
+        """Translate a 'TUE...' ports_config into the switch's hiddenMem."""
+        ports = self._validate_ports_config(ports_config)
         codes = self.switch_model.VLAN_MEMBER_CODES
         return "".join(codes[VLANMember(p)] for p in ports)
+
+    # --- JGS series: one page holds all VLANs, writes are verified ---------
+
+    def _jgs_vlan_page(self, template: dict | None = None) -> dict[str, Any]:
+        """Read (and parse) a JGS 802.1Q page; the VLAN overview by default."""
+        if template is None:
+            templates = self.switch_model.VLAN_STATUS_TEMPLATES
+        else:
+            templates = [{"method": "get", "url": template["url"]}]
+        page = self.fetch_page_from_templates(templates)
+        return self._page_parser.parse_vlan_page(page)
+
+    def _jgs_post(
+        self, template: dict, data: dict[str, str], state: dict[str, Any]
+    ) -> Response | BaseResponse:
+        """Post a JGS form with the session token of the page read before."""
+        data["secureRand"] = state["secure_rand"] or self._client_hash or ""
+        response = self._post_template(template, data)
+        self._loaded_switch_metadata = {}
+        return response
+
+    def _jgs_require_adv8021q(self) -> dict[str, Any]:
+        state = self._jgs_vlan_page()
+        if state["mode"] != "adv8021Q":
+            message = "Advanced 802.1Q VLAN is not enabled"
+            raise InvalidAdvancedVLANActionError(message)
+        return state
+
+    @staticmethod
+    def _jgs_check_vlan_deletable(state: dict[str, Any], vlan_id: int) -> None:
+        """Raise when the web UI would refuse to delete the VLAN."""
+        if vlan_id == 1:
+            message = "VLAN 1 cannot be deleted"
+            raise InvalidAdvancedVLANActionError(message)
+        if vlan_id == state["igmp_vlan"]:
+            message = f"VLAN {vlan_id} is used by IGMP snooping"
+            raise InvalidAdvancedVLANActionError(message)
+        pvid_ports = [p for p, i in state["ports"].items() if i["pvid"] == vlan_id]
+        if pvid_ports:
+            message = f"VLAN {vlan_id} is the PVID of ports {pvid_ports}"
+            raise InvalidAdvancedVLANActionError(message)
+
+    def _jgs_set_vlan_id(self, action: str, vlan_id: int) -> bool:
+        """Add or delete a VLAN ID, with the checks of the web UI."""
+        state = self._jgs_require_adv8021q()
+        vlans, model = state["vlans"], self.switch_model
+        if action == "Add":
+            max_vlans = 100
+            if vlan_id in vlans:
+                _LOGGER.warning("VLAN %d already exists", vlan_id)
+                return False
+            if len(vlans) >= max_vlans:
+                _LOGGER.warning("The switch supports at most %d VLANs", max_vlans)
+                return False
+            data = model.get_add_vlan_id_data(vlan_id)  # type: ignore[attr-defined]
+        else:
+            if vlan_id not in vlans:
+                _LOGGER.warning("VLAN %d does not exist", vlan_id)
+                return False
+            self._jgs_check_vlan_deletable(state, vlan_id)
+            data = model.get_delete_vlan_id_data(vlan_id)  # type: ignore[attr-defined]
+        response = self._jgs_post(model.VLAN_ADVANCED_SET_TEMPLATES[0], data, state)
+        if (vlan_id in self._jgs_vlan_page()["vlans"]) == (action == "Add"):
+            return True
+        self._warn_vlan_write_failed(f"{action} VLAN {vlan_id}", response)
+        return False
+
+    def _jgs_set_vlan_membership(self, vlan_id: int, ports_config: str) -> bool:
+        """Apply the port membership of one VLAN, with the checks of the web UI."""
+        model = self.switch_model
+        template = model.VLAN_MEMBERSHIP_SET_TEMPLATES[0]
+        state = self._jgs_vlan_page(template)
+        if vlan_id not in state["vlans"]:
+            _LOGGER.warning("VLAN %d does not exist", vlan_id)
+            return False
+        if _cfg_to_ports_string(state["vlans"][vlan_id]["cfg"]) == ports_config:
+            return True
+        for port, letter in enumerate(ports_config, 1):
+            if letter == "E" and state["ports"].get(port, {}).get("pvid") == vlan_id:
+                message = f"Port {port} cannot leave VLAN {vlan_id}, it is its PVID"
+                raise InvalidAdvancedVLANActionError(message)
+        for lag in state["lags"]:
+            if len({ports_config[p - 1] for p in lag}) > 1:
+                message = f"LAG ports {lag} must have the same membership"
+                raise InvalidAdvancedVLANActionError(message)
+        data = model.get_vlan_membership_data(vlan_id, ports_config)  # type: ignore[attr-defined]
+        response = self._jgs_post(template, data, state)
+        vlans = self._jgs_vlan_page()["vlans"]
+        if (
+            vlan_id in vlans
+            and _cfg_to_ports_string(vlans[vlan_id]["cfg"]) == ports_config
+        ):
+            return True
+        self._warn_vlan_write_failed(f"Membership of VLAN {vlan_id}", response)
+        return False
+
+    def _jgs_set_advanced_vlan(
+        self, action: str, vlan_id: int, ports_config: str | list | None
+    ) -> bool:
+        """Add/edit/delete a VLAN on JGS series switches."""
+        max_vlan_id = 4094
+        if not 1 <= vlan_id <= max_vlan_id:
+            message = f"VLAN ID {vlan_id} is not in [1;4094]"
+            raise InvalidAdvancedVLANActionError(message)
+        if action == "Add":
+            ports = None
+            if ports_config is not None:
+                ports = self._validate_ports_config(ports_config)  # before writing
+            if not self._jgs_set_vlan_id("Add", vlan_id):
+                return False
+            return ports is None or self._jgs_set_vlan_membership(vlan_id, ports)
+        if action == "Apply":
+            ports = self._validate_ports_config(ports_config)
+            return self._jgs_set_vlan_membership(vlan_id, ports)
+        if action == "Delete":
+            return self._jgs_set_vlan_id("Delete", vlan_id)
+        message = f"Unknown VLAN action {action!r}"
+        raise InvalidAdvancedVLANActionError(message)
+
+    def _jgs_set_vlan_pvid(self, port_idx: int, vlan_id: int) -> bool:
+        """Set the PVID of one port, with the checks of the web UI."""
+        model = self.switch_model
+        data = model.get_pvid_data(port_idx, vlan_id)  # validates the port
+        template = model.VLAN_PVID_SET_TEMPLATES[0]
+        state = self._jgs_vlan_page(template)
+        if state["ports"].get(port_idx, {}).get("pvid") == vlan_id:
+            return True
+        vlan = state["vlans"].get(vlan_id)
+        if not vlan or port_idx not in vlan["members"]:
+            message = f"Port {port_idx} is not a member of VLAN {vlan_id}"
+            raise PortNotVLANMemberError(message)
+        if any(port_idx in lag for lag in state["lags"]):
+            message = f"Port {port_idx} is part of a LAG; set the PVID in the web UI"
+            raise InvalidAdvancedVLANActionError(message)
+        response = self._jgs_post(template, data, state)
+        if self._jgs_vlan_page()["ports"].get(port_idx, {}).get("pvid") == vlan_id:
+            return True
+        self._warn_vlan_write_failed(f"PVID {vlan_id} on port {port_idx}", response)
+        return False
+
+    def _jgs_set_vlan_mode(self, mode: str) -> bool:
+        """
+        Enable (adv8021Q) or disable (noVlan) advanced 802.1Q VLAN.
+
+        The switch erases the whole VLAN configuration on a mode change.
+        """
+        data = self.switch_model.get_vlan_mode_data(mode)  # validates the mode
+        state = self._jgs_vlan_page()
+        if (state["mode"] == "adv8021Q") == (mode == "adv8021Q"):
+            return True
+        response = self._jgs_post(
+            self.switch_model.VLAN_MODE_SET_TEMPLATES[0], data, state
+        )
+        time.sleep(self.VLAN_MODE_SETTLE_SECONDS)
+        if (self._jgs_vlan_page()["mode"] == "adv8021Q") == (mode == "adv8021Q"):
+            return True
+        self._warn_vlan_write_failed(f"VLAN mode {mode}", response)
+        return False
 
     def _warn_vlan_write_failed(
         self, what: str, response: Response | BaseResponse
@@ -904,6 +1069,8 @@ class NetgearSwitchConnector:
             raise NotImplementedError(message)
         if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
             return self._set_vlan_mode_from_pages(mode)
+        if self.switch_model.VLAN_WRITE_STYLE == "jgs":
+            return self._jgs_set_vlan_mode(mode)
 
         for template in self.switch_model.VLAN_MODE_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)
@@ -984,6 +1151,8 @@ class NetgearSwitchConnector:
             raise NotImplementedError(message)
         if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
             return self._set_advanced_vlan_from_pages(action, vlan_id, ports_config)
+        if self.switch_model.VLAN_WRITE_STYLE == "jgs":
+            return self._jgs_set_advanced_vlan(action, vlan_id, ports_config)
 
         for template in self.switch_model.VLAN_ADVANCED_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)
@@ -1021,6 +1190,22 @@ class NetgearSwitchConnector:
             )
         return False
 
+    @staticmethod
+    def _raise_on_short_pvid_response(raw: bytes | str) -> None:
+        """Raise PortNotVLANMemberError for a too short (error) PVID response."""
+        content_min_size = 30
+        if len(raw) >= content_min_size:
+            return
+        if isinstance(raw, bytes):
+            raw = raw.decode(errors="replace")
+        r = raw.split("@")
+        min_parts = 3
+        if len(r) >= min_parts:
+            message = f"Port {r[1]} is not a member of VLAN {r[2][1:-1]}"
+        else:
+            message = f"Unexpected short response: {raw!r}"
+        raise PortNotVLANMemberError(message)
+
     def set_vlan_pvid(self, port_idx: int, vlan_id: int) -> bool:
         """Set pvid for a vlan."""
         if not self.switch_model.VLAN_PVID_SET_TEMPLATES:
@@ -1028,6 +1213,8 @@ class NetgearSwitchConnector:
             raise NotImplementedError(message)
         if self.switch_model.VLAN_MEMBERSHIP_TEMPLATES:
             return self._set_vlan_pvid_from_pages(port_idx, vlan_id)
+        if self.switch_model.VLAN_WRITE_STYLE == "jgs":
+            return self._jgs_set_vlan_pvid(port_idx, vlan_id)
 
         for template in self.switch_model.VLAN_PVID_SET_TEMPLATES:
             url = template["url"].format(ip=self.host)
@@ -1051,18 +1238,7 @@ class NetgearSwitchConnector:
                 # It does not seem there is anything to latch on except
                 # checking if the message size is to small to be an
                 # HTML answer.
-                content_min_size = 30
-                if len(response.content) < content_min_size:
-                    raw = response.content
-                    if isinstance(raw, bytes):
-                        raw = raw.decode(errors="replace")
-                    r = raw.split("@")
-                    min_parts = 3
-                    if len(r) >= min_parts:
-                        message = f"Port {r[1]} is not a member of VLAN {r[2][1:-1]}"
-                    else:
-                        message = f"Unexpected short response: {raw!r}"
-                    raise PortNotVLANMemberError(message)
+                self._raise_on_short_pvid_response(response.content)
                 # Clear cached metadata to refetch on next poll
                 self._loaded_switch_metadata = {}
                 return True
@@ -2030,22 +2206,16 @@ class NetgearSwitchConnector:
         self._validate_switch_port_request(port, state)
 
         current_info = self.get_switch_infos()
-        desc_key = f"port_{port}_description"
-        flow_key = f"port_{port}_flow_control"
 
         for template in self.switch_model.SWITCH_PORT_TEMPLATES:
             url = template["url"].format(ip=self.host)
             method = template["method"]
-            data = self.switch_model.get_switch_port_data(port, state)
-            if desc_key in current_info:
-                data["DESCRIPTION"] = current_info[desc_key]
-            if flow_key in current_info:
-                flow = _normalize_flow_control(current_info[flow_key])
-                if flow is not None:
-                    data["FLOW_CONTROL"] = flow
+            data = self._switch_port_data(port, state, current_info)
             self._page_fetcher.set_data_from_template(template, self, data)
             _LOGGER.debug("switch_port data=%s", data)
             response = self._request_switch_port_change(method, url, data)
+            if self.switch_model.SWITCH_PORT_VERIFY_BY_STATUS:
+                return self._port_state_applied(port, state, response)
             if (
                 self._page_fetcher.has_ok_status(response)
                 and str(response.content.strip()) == "b'SUCCESS'"
@@ -2067,6 +2237,43 @@ class NetgearSwitchConnector:
                 response.content.strip(),
             )
         return False
+
+    def _switch_port_data(
+        self, port: int, state: str, current_info: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Form data for a port switch that keeps description and flow control."""
+        model = self.switch_model
+        data = model.get_switch_port_data(port, state)
+        description = current_info.get(f"port_{port}_description")
+        if description is not None:
+            data[model.SWITCH_PORT_DESCRIPTION_FIELD] = description
+        flow_key = f"port_{port}_flow_control"
+        if model.SWITCH_PORT_FLOW_CONTROL_FIELD and flow_key in current_info:
+            flow = _normalize_flow_control(current_info[flow_key])
+            if flow is not None:
+                data[model.SWITCH_PORT_FLOW_CONTROL_FIELD] = flow
+        return data
+
+    def _port_state_applied(
+        self, port: int, state: str, response: Response | BaseResponse
+    ) -> bool:
+        """Read the port status back and check the port's speed setting."""
+        page = self.fetch_page_from_templates(self.switch_model.PORT_STATUS_TEMPLATES)
+        port_status = self._page_parser.parse_port_status(page, self.ports)
+        setting = str(port_status.get(port, {}).get("modus_speed", "")).lower()
+        self._loaded_switch_metadata = {}
+        applied = (
+            setting in PORT_DISABLED_TEXTS if state == "off" else setting == "auto"
+        )
+        if not applied:
+            _LOGGER.warning(
+                "switch_port %s %s not applied (speed setting %r, response %s bytes)",
+                port,
+                state,
+                setting,
+                len(response.content or b""),
+            )
+        return applied
 
     def turn_on_port(self, port: int) -> bool:
         """Enable a port (Auto)."""
