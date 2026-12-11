@@ -389,3 +389,17 @@ def test_capabilities() -> None:
     assert model.has_ip_config_status()
     assert not model.has_ip_config()  # read only
     assert model.SWITCH_PORT_TEMPLATES
+
+
+def test_port_description_is_html_decoded() -> None:
+    """The firmware escapes '(' and ')' in descriptions as &#40; and &#41;."""
+    switch = _FakeJGS524Ev2()
+    connector = switch.connector()
+    page = switch.fetch_page("get", "http://192.168.0.1/config/status_status.htm", {})
+    page.content = re.sub(
+        rb"portConfigEntry\[0\] = '1\?[^?]*",
+        b"portConfigEntry[0] = '1?Desk &#40;left&#41; &amp; more",
+        page.content,
+    )
+    status = connector._page_parser.parse_port_status(page, PORTS)
+    assert status[1]["description"] == "Desk (left) & more"

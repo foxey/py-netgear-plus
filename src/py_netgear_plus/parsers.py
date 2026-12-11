@@ -1,5 +1,6 @@
 """Definitions of html parsers for Netgear Plus switches."""
 
+import html as html_entities
 import json
 import logging
 import re
@@ -1523,7 +1524,8 @@ class JGSxxxSeries(PageParser):
         for status in result:
             port_nr = int(status[0]) + 1
             fields = status[1].split("?")
-            description_text = fields[1].strip() or None
+            # The web UI shows (and submits) the description HTML-decoded
+            description_text = html_entities.unescape(fields[1]).strip() or None
             port_state_text = fields[2]
             modus_speed_text = fields[3]
             connection_speed_text = strip_duplex(fields[4])
