@@ -15,7 +15,11 @@ from py_netgear_plus import (
     NetgearSwitchConnector,
     _from_bytes_to_megabytes,
 )
-from py_netgear_plus.fetcher import URL_REQUEST_TIMEOUT, BaseResponse
+from py_netgear_plus.fetcher import (
+    URL_REQUEST_TIMEOUT,
+    BaseResponse,
+    NotLoggedInError,
+)
 from py_netgear_plus.models import (
     GS105PE,
     GS108EP,
@@ -2388,3 +2392,35 @@ def test_switch_metadata_without_bootloader_row(
 
 if __name__ == "__main__":
     pytest.main()
+
+
+def test_request_reauths_on_redirect_to_login() -> None:
+    """
+    A non-200 redirect to a login URL must surface as NotLoggedInError.
+
+    GS30x switches answer an expired session with an HTTP redirect to
+    /login.cgi rather than a 200 body. That previously fell through to
+    PageNotLoadedError without re-authenticating. Regression test for #179.
+    """
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    mock_response = Mock()
+    mock_response.status_code = requests.codes.found
+    mock_response.headers = {"Location": "http://192.168.0.1/login.cgi"}
+    with (
+        patch("py_netgear_plus.fetcher.requests.request", return_value=mock_response),
+        pytest.raises(NotLoggedInError),
+    ):
+        connector._page_fetcher.request("get", "http://192.168.0.1/PoEPortConfig.cgi")
+
+
+def test_request_ignores_non_login_redirect() -> None:
+    """A non-200 redirect that is not to a login URL is returned unchanged."""
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    mock_response = Mock()
+    mock_response.status_code = requests.codes.found
+    mock_response.headers = {"Location": "http://192.168.0.1/index.htm"}
+    with patch("py_netgear_plus.fetcher.requests.request", return_value=mock_response):
+        result = connector._page_fetcher.request(
+            "get", "http://192.168.0.1/PoEPortConfig.cgi"
+        )
+    assert result.status_code == requests.codes.found
