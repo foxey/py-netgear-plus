@@ -80,6 +80,7 @@ class BaseResponse:
         self.status_code = status_code_not_found
         self.content = b""
         self.cookies = requests.cookies.RequestsCookieJar()
+        self.headers: Any = {}
 
     def __bool__(self) -> bool:
         """Return True if status code is 200."""
@@ -98,6 +99,7 @@ def _send_request(method: str, url: str, **kwargs: Any) -> Response | BaseRespon
         return response
     result = BaseResponse()
     result.status_code = response.status_code
+    result.headers = response.headers
     response.close()
     return result
 
@@ -543,6 +545,28 @@ class PageFetcher:
         if response.status_code == status_code_ok and not self._is_authenticated(
             response
         ):
+            raise NotLoggedInError
+        # Some firmware (e.g. GS30x) answers an expired session with an HTTP
+        # redirect to the login page rather than a 200 body. With
+        # allow_redirects=False that surfaces here as a non-200 response that
+        # would otherwise fall through to PageNotLoadedError without any
+        # re-authentication. Treat a redirect to a login URL as "not logged in"
+        # so the caller refreshes the session cookie and retries.
+        if (
+            response.status_code
+            in (
+                requests.codes.moved_permanently,
+                requests.codes.found,
+                requests.codes.see_other,
+                requests.codes.temporary_redirect,
+                requests.codes.permanent_redirect,
+            )
+            and "login" in response.headers.get("Location", "").lower()
+        ):
+            _LOGGER.info(
+                "[PageFetcher.request] Redirect to login detected: %s",
+                response.headers.get("Location"),
+            )
             raise NotLoggedInError
         return response
 
