@@ -1,4 +1,6 @@
 #!/bin/env python
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """
 Netgear Plus CLI.
 

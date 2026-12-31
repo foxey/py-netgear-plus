@@ -1,3 +1,5 @@
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """Definitions of html parsers for Netgear Plus switches."""
 
 import html as html_entities
