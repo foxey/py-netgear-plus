@@ -1495,6 +1495,50 @@ class GS116Ev2(JGSxxxSeries):
         ("parse_first_script_tag", ["GS116Ev2"]),
     ]
 
+    # Same jsFuncs.js createSubmitForm() pattern as JGS524Ev2 (same firmware
+    # family). Unverified against real GS116Ev2 hardware: no fixture/page
+    # capture exists for this model yet (see #225). Port toggling may need
+    # adjustment once a real capture is available.
+    _SECURE_RAND: ClassVar = {"secureRand": "_client_hash"}
+
+    SWITCH_PORT_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/status_status.htm",
+            "params": _SECURE_RAND,
+        }
+    ]
+    SWITCH_PORT_VERIFY_BY_STATUS: ClassVar = True
+    SWITCH_PORT_DESCRIPTION_FIELD: ClassVar = "description"
+    SWITCH_PORT_FLOW_CONTROL_FIELD: ClassVar[str | None] = None  # flow 255 = keep
+
+    @staticmethod
+    def _jgs_form(submit_id: str, fields: list[tuple[str, str]]) -> dict:
+        """Form data in the order the web UI submits it."""
+        return {
+            "submitId": submit_id,
+            "secureRand": "",
+            **dict(fields),
+            "submitEnd": "",
+        }
+
+    def get_switch_port_data(self, port: int, state: str) -> dict:
+        """
+        Build form data for switching a port on status_status.htm.
+
+        speed 0 = Disable, 1 = Auto; flow 255 = unchanged. Modeled on
+        JGS524Ev2; unverified against real GS116Ev2 hardware (see #225).
+        """
+        return self._jgs_form(
+            "sysStatus",
+            [
+                ("speed", "1" if state == "on" else "0"),
+                ("flow", "255"),
+                ("description", ""),
+                ("port", str(port)),
+            ],
+        )
+
 
 class MS108EUP(AutodetectedSwitchModel):
     """Definition for Netgear MS108EUP model (Multi-Gig 8-Port PoE++ Ultra60)."""

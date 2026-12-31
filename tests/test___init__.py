@@ -2529,3 +2529,26 @@ def test_gs108pev3_parse_client_hash_falls_back_to_rand_field() -> None:
         b"</form></body></html>"
     )
     assert parser.parse_client_hash(page) == "1735414426"
+
+
+def test_gs116ev2_has_switch_port_templates() -> None:
+    """
+    GS116Ev2 must define SWITCH_PORT_TEMPLATES to allow port on/off.
+
+    Regression test for #225: GS116Ev2 inherited the base class's empty
+    SWITCH_PORT_TEMPLATES, so switch_port() raised NotImplementedError("No
+    switch port templates found."). The JGS524Ev2 form shape (same firmware
+    family) is a best-effort fix pending a real GS116Ev2 page capture.
+    """
+    from py_netgear_plus.models import GS116Ev2  # noqa: PLC0415
+
+    model = GS116Ev2()
+    assert model.SWITCH_PORT_TEMPLATES
+    assert (
+        model.SWITCH_PORT_TEMPLATES[0]["url"] == "http://{ip}/config/status_status.htm"
+    )
+    data = model.get_switch_port_data(1, "on")
+    assert data["port"] == "1"
+    assert data["speed"] == "1"
+    data_off = model.get_switch_port_data(1, "off")
+    assert data_off["speed"] == "0"
