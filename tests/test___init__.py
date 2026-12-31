@@ -2174,6 +2174,26 @@ def test_parse_poe_port_status_gs30x(
         assert data[f"port_{port}_poe_{key}"] == value
 
 
+def test_parse_poe_port_status_gs316epp_ignores_no_reading_sentinel() -> None:
+    """
+    65535 (0xFFFF, read as 6553.5W) is a firmware placeholder, not real power.
+
+    Confirmed by #87: multiple reporters saw exactly 6553.5W spikes on
+    otherwise-steady ports. Starts from the real GS316EPP fixture and swaps
+    one genuine "0.0" reading for the sentinel to isolate the behavior.
+    """
+    parser = create_page_parser("GS316EPP")
+    response = BaseResponse()
+    content = Path("pages/GS316EPP/0/poePortStatus.html").read_bytes()
+    content = content.replace(
+        b'OutputPower-text">0.0<', b'OutputPower-text">6553.5<', 1
+    )
+    response.content = content
+    data = parser.parse_poe_port_status(response)
+    assert data["port_2_poe_output_power"] == 0.0
+    assert data["port_1_poe_output_power"] == 1.6  # unaffected real reading
+
+
 def test_parse_poe_port_config_gs308ep() -> None:
     """Test PoE config parsing for the GS308EP."""
     parser = create_page_parser(GS308EP.MODEL_NAME)
