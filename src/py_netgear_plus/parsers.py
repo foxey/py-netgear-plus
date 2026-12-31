@@ -829,7 +829,6 @@ class GS108Ev4(PageParser):
         """Parse port statistics from the html page."""
         tree = html.fromstring(page.content)
         li_elements = tree.xpath("//li")
-        data = {}
         rx = [0] * ports
         tx = [0] * ports
         crc = [0] * ports
@@ -842,10 +841,9 @@ class GS108Ev4(PageParser):
             except ValueError:
                 continue
             inputs = li.xpath("following-sibling::input[@type='hidden']/@value")
-            data[port_number] = list(map(int, inputs[:6]))
-            rx[port_number - 1] = int(data[port_number][1])
-            tx[port_number - 1] = int(data[port_number][3])
-            crc[port_number - 1] = int(data[port_number][5])
+            rx[port_number - 1] = convert_gs3xx_to_int(inputs[0], inputs[1])
+            tx[port_number - 1] = convert_gs3xx_to_int(inputs[2], inputs[3])
+            crc[port_number - 1] = convert_gs3xx_to_int(inputs[4], inputs[5])
         io_zeros = [0] * ports
         return {
             "traffic_rx": rx,
