@@ -891,8 +891,11 @@ class GS810EMX(EMxSeries):
         """Initialize the GS810EMX parser."""
         super().__init__()
 
-    def parse_port_statistics(self, page, ports):
-        """Parse port statistics from the html page.
+    def parse_port_statistics(
+        self, page: Response | BaseResponse, ports: int
+    ) -> dict[str, Any]:
+        """
+        Parse port statistics from the html page.
 
         The GS810EMX (Nighthawk SX10) gaming GUI renders this table
         without the 'portID' row class used by other EMx switches.
