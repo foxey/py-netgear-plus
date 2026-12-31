@@ -275,6 +275,13 @@ class NetgearSwitchConnector:
         )
         return True
 
+    @staticmethod
+    def _looks_like_timeout(response: Response | BaseResponse) -> bool:
+        """Detect a timeout-shaped failure: no status_code, empty body."""
+        return getattr(response, "status_code", None) is None and not getattr(
+            response, "content", None
+        )
+
     def _json_api_fetch(self, templates: list) -> Response | BaseResponse:
         """
         Fetch a JSON REST API endpoint with retry on auth failure.
@@ -305,10 +312,7 @@ class NetgearSwitchConnector:
         if self._page_fetcher.has_ok_status(result):
             return result
 
-        looks_like_timeout = getattr(
-            result, "status_code", None
-        ) is None and not getattr(result, "content", None)
-        if looks_like_timeout and not self.get_offline_mode():
+        if self._looks_like_timeout(result) and not self.get_offline_mode():
             time.sleep(self.RETRY_BACKOFF_SECONDS)
             result = attempt()
         if self._page_fetcher.has_ok_status(result):
@@ -1746,12 +1750,9 @@ class NetgearSwitchConnector:
         if self._page_fetcher.has_ok_status(result):
             return result
 
-        looks_like_timeout = getattr(
-            result, "status_code", None
-        ) is None and not getattr(result, "content", None)
         if self.get_offline_mode():
             pass
-        elif looks_like_timeout:
+        elif self._looks_like_timeout(result):
             time.sleep(self.RETRY_BACKOFF_SECONDS)
             result = attempt()
         elif self.get_login_cookie():
