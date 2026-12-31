@@ -17,7 +17,7 @@ jobs:
         uses: "actions/checkout@v7.0.1"
 
       - name: "Set up Python"
-        uses: actions/setup-python@v7.0.0
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -45,7 +45,7 @@ jobs:
         if: contains(github.ref, 'refs/tags')
 
       - name: "Publish package on PyPi"
-        uses: pypa/gh-action-pypi-publish@v1.14.2
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         if: contains(github.ref, 'refs/tags')
 
       - name: "Create GitHub release"
