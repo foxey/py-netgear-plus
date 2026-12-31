@@ -2497,3 +2497,35 @@ def test_gs108ev4_parse_port_statistics_combines_high_low_words() -> None:
     assert stats["sum_tx"][0] == 25 * 2**32 + 643134044
     assert stats["sum_rx"][2] == 25 * 2**32 + 3612063124
     assert stats["sum_tx"][2] == 2 * 2**32 + 4231787528
+
+
+def test_gs108pev3_parse_client_hash_reads_hash_field() -> None:
+    """GS108PEv3's switch_info.htm fixture (firmware V2.06.24GR) has 'hash'."""
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS108PEv3")
+    page = Mock()
+    page.content = Path("pages/GS108PEv3/0/switch_info.htm").read_bytes()
+    assert parser.parse_client_hash(page) == "67c16d682f8b7a5e5449fd3993ced364"
+
+
+def test_gs108pev3_parse_client_hash_falls_back_to_rand_field() -> None:
+    """
+    Some GS108PEv3 firmware builds (EN, #215) serve 'rand' instead of 'hash'.
+
+    Regression test for #215: parse_client_hash looked only for name="hash",
+    which does not exist on this firmware's switch_info.htm, so login failed
+    with "XPath //input[@name="hash"] not found." Falls back to 'rand'
+    without breaking the firmware variant that does have 'hash' (see the
+    test above, using the existing GR-firmware fixture).
+    """
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS108PEv3")
+    page = Mock()
+    page.content = (
+        b"<html><body><form>"
+        b"<input type='hidden' name='rand' id='rand' value='1735414426'>"
+        b"</form></body></html>"
+    )
+    assert parser.parse_client_hash(page) == "1735414426"

@@ -855,6 +855,19 @@ class GS108PEv3(PageParser):
         """Initialize the GS108PEv3 parser."""
         super().__init__()
 
+    def parse_client_hash(self, page: Response | BaseResponse) -> str | None:
+        """
+        Parse the client hash from the html page.
+
+        Some GS108PEv3 firmware builds (EN, #215) serve 'rand' instead of
+        'hash' on this page; fall back to it when 'hash' is absent.
+        """
+        tree = html.fromstring(page.content)
+        try:
+            return get_first_value(tree, '//input[@name="hash"]')
+        except NetgearPlusPageParserError:
+            return get_first_value(tree, '//input[@name="rand"]')
+
 
 class GS305E(GS105Ev2):
     """Parser for the GS305E switch."""
