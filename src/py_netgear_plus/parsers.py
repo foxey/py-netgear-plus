@@ -21,6 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 API_V2_CHECKS = {
     "bootloader": [
+        "V1.00.01",
         "V1.00.02",
         "V1.00.03",
         "V2.06.01",

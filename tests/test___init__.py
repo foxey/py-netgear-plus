@@ -2462,3 +2462,18 @@ def test_updated_switch_data_includes_crc_errors_for_all_ports() -> None:
     assert switch_data["port_1_crc_errors"] == 1
     assert switch_data["port_2_crc_errors"] == 2
     assert switch_data["port_3_crc_errors"] == 3
+
+
+def test_has_api_v2_gs308e_bootloader_v1_00_01() -> None:
+    """
+    GS308E switches on Bootloader V1.00.01 use the v2 port-status API.
+
+    Regression test for #251: bootloader V1.00.01 was missing from
+    API_V2_CHECKS, so has_api_v2() returned False and port polling failed.
+    """
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS308E")
+    parser._switch_firmware = "V1.00.11EN"
+    parser._switch_bootloader = "V1.00.01"
+    assert parser.has_api_v2()
