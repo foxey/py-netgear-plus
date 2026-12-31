@@ -1326,77 +1326,24 @@ class JGSxxxSeries(AutodetectedSwitchModel):
         }
     ]
 
-
-class JGS516PE(JGSxxxSeries):
-    """Definition for Netgear JGS516PE model."""
-
-    MODEL_NAME = "JGS516PE"
-    PORTS = 16
-    CHECKS_AND_RESULTS: ClassVar = [
-        ("check_login_form_rand", [False]),
-        ("parse_first_script_tag", ["JGS516PE"]),
-    ]
-
-
-class JGS524Ev2(JGSxxxSeries):
-    """Definition for Netgear JGS524Ev2 model."""
-
-    MODEL_NAME = "JGS524Ev2"
-    PORTS = 24
-    CHECKS_AND_RESULTS: ClassVar = [
-        ("check_login_form_rand", [False]),
-        ("parse_first_script_tag", ["JGS524Ev2"]),
-    ]
-
     # Every form is built by jsFuncs.js createSubmitForm(): submitId and
     # secureRand first, the page's fields, submitEnd last. secureRand is the
-    # session token also used as client hash.
-    _SECURE_RAND: ClassVar = {"secureRand": "_client_hash"}
+    # session token also used as client hash. Confirmed identical across the
+    # JGS516PE, JGS524PE and JGS524Ev2 page captures (same hidden fields,
+    # same speed/flow encoding).
+    SECURE_RAND_PARAM: ClassVar = {"secureRand": "_client_hash"}
 
     SWITCH_PORT_TEMPLATES: ClassVar = [
         {
             "method": "post",
             "url": "http://{ip}/config/status_status.htm",
-            "params": _SECURE_RAND,
+            "params": SECURE_RAND_PARAM,
         }
     ]
     # The switch confirms nothing in its reply; read the port status back.
     SWITCH_PORT_VERIFY_BY_STATUS: ClassVar = True
     SWITCH_PORT_DESCRIPTION_FIELD: ClassVar = "description"
     SWITCH_PORT_FLOW_CONTROL_FIELD: ClassVar[str | None] = None  # flow 255 = keep
-    # Read only: IP settings are part of sysGeneInfor on the switch info page.
-    IP_CONFIG_TEMPLATES: ClassVar = [
-        {"method": "get", "url": "http://{ip}/config/status_switch_info.htm"}
-    ]
-
-    # The advanced 802.1Q page holds mode, all VLAN memberships and PVIDs.
-    VLAN_STATUS_TEMPLATES: ClassVar = [
-        {"method": "get", "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm"}
-    ]
-    VLAN_MODE_SET_TEMPLATES: ClassVar = [
-        {
-            "method": "post",
-            "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm",
-            "params": _SECURE_RAND,
-        }
-    ]
-    VLAN_ADVANCED_SET_TEMPLATES: ClassVar = VLAN_MODE_SET_TEMPLATES
-    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = [
-        {
-            "method": "post",
-            "url": "http://{ip}/config/dot1based_advanced_vlan_membership.htm",
-            "params": _SECURE_RAND,
-        }
-    ]
-    VLAN_PVID_SET_TEMPLATES: ClassVar = [
-        {
-            "method": "post",
-            "url": "http://{ip}/config/dot1based_advanced_pvid.htm",
-            "params": _SECURE_RAND,
-        }
-    ]
-    # VLAN writes are built from the state read before (see connector).
-    VLAN_WRITE_STYLE: ClassVar = "jgs"
 
     @staticmethod
     def _jgs_form(submit_id: str, fields: list[tuple[str, str]]) -> dict:
@@ -1424,6 +1371,62 @@ class JGS524Ev2(JGSxxxSeries):
                 ("port", str(port)),
             ],
         )
+
+
+class JGS516PE(JGSxxxSeries):
+    """Definition for Netgear JGS516PE model."""
+
+    MODEL_NAME = "JGS516PE"
+    PORTS = 16
+    CHECKS_AND_RESULTS: ClassVar = [
+        ("check_login_form_rand", [False]),
+        ("parse_first_script_tag", ["JGS516PE"]),
+    ]
+
+
+class JGS524Ev2(JGSxxxSeries):
+    """Definition for Netgear JGS524Ev2 model."""
+
+    MODEL_NAME = "JGS524Ev2"
+    PORTS = 24
+    CHECKS_AND_RESULTS: ClassVar = [
+        ("check_login_form_rand", [False]),
+        ("parse_first_script_tag", ["JGS524Ev2"]),
+    ]
+
+    # Read only: IP settings are part of sysGeneInfor on the switch info page.
+    IP_CONFIG_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/config/status_switch_info.htm"}
+    ]
+
+    # The advanced 802.1Q page holds mode, all VLAN memberships and PVIDs.
+    VLAN_STATUS_TEMPLATES: ClassVar = [
+        {"method": "get", "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm"}
+    ]
+    VLAN_MODE_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm",
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
+        }
+    ]
+    VLAN_ADVANCED_SET_TEMPLATES: ClassVar = VLAN_MODE_SET_TEMPLATES
+    VLAN_MEMBERSHIP_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_vlan_membership.htm",
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
+        }
+    ]
+    VLAN_PVID_SET_TEMPLATES: ClassVar = [
+        {
+            "method": "post",
+            "url": "http://{ip}/config/dot1based_advanced_pvid.htm",
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
+        }
+    ]
+    # VLAN writes are built from the state read before (see connector).
+    VLAN_WRITE_STYLE: ClassVar = "jgs"
 
     def get_vlan_mode_data(self, mode: str) -> dict:
         """Enable (adv8021Q) or disable (noVlan) advanced 802.1Q VLAN."""
@@ -1485,7 +1488,15 @@ class JGS524PE(JGSxxxSeries):
 
 
 class GS116Ev2(JGSxxxSeries):
-    """Definition for Netgear GS116Ev2 model."""
+    """
+    Definition for Netgear GS116Ev2 model.
+
+    Inherits SWITCH_PORT_TEMPLATES/get_switch_port_data from JGSxxxSeries
+    (same firmware family, same jsFuncs.js createSubmitForm() pattern).
+    Unverified against real GS116Ev2 hardware: no fixture/page capture
+    exists for this model yet (see #225). Port toggling may need adjustment
+    once a real capture is available.
+    """
 
     MODEL_NAME = "GS116Ev2"
     PORTS = 16
