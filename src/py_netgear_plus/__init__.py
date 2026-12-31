@@ -275,19 +275,49 @@ class NetgearSwitchConnector:
         )
         return True
 
+    @staticmethod
+    def _looks_like_timeout(response: Response | BaseResponse) -> bool:
+        """Detect a timeout-shaped failure: no status_code, empty body."""
+        return getattr(response, "status_code", None) is None and not getattr(
+            response, "content", None
+        )
+
     def _json_api_fetch(self, templates: list) -> Response | BaseResponse:
-        """Fetch a JSON REST API endpoint with retry on auth failure."""
-        for template in templates:
-            url = template["url"].format(ip=self.host)
-            method = template["method"]
-            response = self._page_fetcher.json_request(method, url)
-            if (
-                response.status_code == status_code_unauthorized
-                and self._json_api_login()
-            ):
+        """
+        Fetch a JSON REST API endpoint with retry on auth failure.
+
+        Retries the whole pass once on a timeout-shaped failure (no
+        status_code, empty body) after a short backoff, mirroring
+        ``fetch_page_from_templates``'s handling of the same symptom on
+        the non-JSON-API path (#176).
+        """
+
+        def attempt() -> Response | BaseResponse:
+            last: Response | BaseResponse = BaseResponse()
+            for template in templates:
+                url = template["url"].format(ip=self.host)
+                method = template["method"]
                 response = self._page_fetcher.json_request(method, url)
-            if self._page_fetcher.has_ok_status(response):
-                return response
+                if (
+                    response.status_code == status_code_unauthorized
+                    and self._json_api_login()
+                ):
+                    response = self._page_fetcher.json_request(method, url)
+                last = response
+                if self._page_fetcher.has_ok_status(response):
+                    return response
+            return last
+
+        result = attempt()
+        if self._page_fetcher.has_ok_status(result):
+            return result
+
+        if self._looks_like_timeout(result) and not self.get_offline_mode():
+            time.sleep(self.RETRY_BACKOFF_SECONDS)
+            result = attempt()
+        if self._page_fetcher.has_ok_status(result):
+            return result
+
         message = f"Failed to load any JSON API endpoint: {templates}"
         raise PageNotLoadedError(message)
 
@@ -1720,12 +1750,9 @@ class NetgearSwitchConnector:
         if self._page_fetcher.has_ok_status(result):
             return result
 
-        looks_like_timeout = getattr(
-            result, "status_code", None
-        ) is None and not getattr(result, "content", None)
         if self.get_offline_mode():
             pass
-        elif looks_like_timeout:
+        elif self._looks_like_timeout(result):
             time.sleep(self.RETRY_BACKOFF_SECONDS)
             result = attempt()
         elif self.get_login_cookie():

@@ -1297,6 +1297,39 @@ def test_fetch_page_from_templates_timeout_backs_off(
     assert relogin_called["count"] == 0  # timeout path must not re-login
 
 
+def test_json_api_fetch_timeout_backs_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Timeout-shaped failure on the JSON API path retries via backoff too (#176)."""
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    connector.switch_model = MS305E()
+    connector.RETRY_BACKOFF_SECONDS = 0  # speed test
+
+    calls = {"count": 0}
+    good = BaseResponse()
+    good.status_code = requests.codes.ok
+    good.content = b'{"ports": []}'
+    bad = BaseResponse()
+    bad.status_code = None  # simulate timeout
+    bad.content = b""
+
+    def fake_json_request(*_a: object, **_kw: object) -> BaseResponse:
+        calls["count"] += 1
+        return bad if calls["count"] == 1 else good
+
+    login_called = {"count": 0}
+
+    def fake_login() -> bool:
+        login_called["count"] += 1
+        return True
+
+    monkeypatch.setattr(connector._page_fetcher, "json_request", fake_json_request)
+    monkeypatch.setattr(connector, "_json_api_login", fake_login)
+
+    result = connector._json_api_fetch(connector.switch_model.PORT_STATUS_TEMPLATES)
+    assert result is good
+    assert calls["count"] == 2
+    assert login_called["count"] == 0  # timeout path must not re-login
+
+
 def test_parse_vlan_status_gs308ep() -> None:
     """Parse the captured GS308EP vlan.cgi page."""
     from py_netgear_plus.parsers import GS30xSeries as GS30xParser  # noqa: PLC0415
