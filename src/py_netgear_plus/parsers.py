@@ -34,6 +34,10 @@ API_V2_CHECKS = {
 
 POE_PORT_ENABLED_STATUS = ["enable", "aktiv"]
 
+# GS31x series firmware reports 0xFFFF (65535 tenths of a watt = 6553.5W) as
+# a placeholder for "no reading", not a real power draw (#87).
+POE_OUTPUT_POWER_NO_READING = 6553.5
+
 
 def create_page_parser(switch_model: str | None = None) -> Any:
     """Return the parser for the switch model."""
@@ -1667,9 +1671,11 @@ class GS31xSeries(PageParser):
         )
         for i, x in enumerate(poe_output_power_x):
             try:
-                poe_output_power[i + 1] = float(x.text)
+                value = float(x.text)
             except ValueError:
-                poe_output_power[i + 1] = 0.0
+                value = 0.0
+            is_no_reading = value == POE_OUTPUT_POWER_NO_READING
+            poe_output_power[i + 1] = 0.0 if is_no_reading else value
 
         for poe_port_nr, poe_power_status in poe_output_power.items():
             switch_data[f"port_{poe_port_nr}_poe_output_power"] = poe_power_status
