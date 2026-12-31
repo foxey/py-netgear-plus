@@ -31,7 +31,7 @@ def _page(model: str, seq: int = 0) -> BaseResponse:
     return response
 
 
-@pytest.mark.parametrize("model", ["GS308EP", "GS308EPP"])
+@pytest.mark.parametrize("model", ["GS308EP", "GS308EPP", "GS108EPP"])
 def test_parse_poe_port_settings(model: str) -> None:
     """Parse PoE settings of all ports."""
     settings = GS30xSeries().parse_poe_port_settings(_page(model))
@@ -40,7 +40,9 @@ def test_parse_poe_port_settings(model: str) -> None:
         assert set(port_settings) == SETTING_KEYS
 
 
-@pytest.mark.parametrize("model_cls", [models.GS308EP, models.GS308EPP])
+@pytest.mark.parametrize(
+    "model_cls", [models.GS308EP, models.GS308EPP, models.GS108EPP, models.GS108EP]
+)
 def test_preserve_flag(model_cls: type[models.AutodetectedSwitchModel]) -> None:
     """Model keeps PoE settings."""
     assert model_cls.PRESERVE_POE_SETTINGS is True
@@ -48,7 +50,11 @@ def test_preserve_flag(model_cls: type[models.AutodetectedSwitchModel]) -> None:
 
 @pytest.mark.parametrize(
     ("model_cls", "fixture"),
-    [(models.GS308EP, "GS308EP"), (models.GS308EPP, "GS308EPP")],
+    [
+        (models.GS308EP, "GS308EP"),
+        (models.GS308EPP, "GS308EPP"),
+        (models.GS108EPP, "GS108EPP"),
+    ],
 )
 @pytest.mark.parametrize("state", ["on", "off"])
 def test_poe_data_keeps_settings(
