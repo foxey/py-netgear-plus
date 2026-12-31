@@ -199,9 +199,10 @@ class AutodetectedSwitchModel:
         self,
         action: str,
         vlan_id: int,
+        *,
         vlan_name: str | None = None,
         ports_config: str | list | None = None,
-        voice_vlan: bool = False,  # noqa: FBT001, FBT002
+        voice_vlan: bool = False,
         voice_cos: int = 6,
     ) -> dict:
         """Return empty dict. Implement on model level."""
@@ -279,6 +280,7 @@ class AutodetectedSwitchModel:
     def get_port_settings_data(  # noqa: PLR0913
         self,
         port: int,
+        *,
         description: str,
         speed: int,
         flow_control: int,
@@ -928,9 +930,10 @@ class GS30xSeries(AutodetectedSwitchModel):
         self,
         action: str,
         vlan_id: int,
+        *,
         vlan_name: str | None = None,
         ports_config: str | list | None = None,
-        voice_vlan: bool = False,  # noqa: FBT001, FBT002
+        voice_vlan: bool = False,
         voice_cos: int = 6,
     ) -> dict:
         """Return empty dict. Implement on model level."""

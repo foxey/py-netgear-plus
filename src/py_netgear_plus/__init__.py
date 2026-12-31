@@ -1135,7 +1135,12 @@ class NetgearSwitchConnector:
     ) -> bool:
         """Add a new VLAN."""
         return self._set_advanced_vlan_parameter(
-            "Add", vlan_id, vlan_name, ports_config, voice_vlan, voice_cos
+            "Add",
+            vlan_id,
+            vlan_name=vlan_name,
+            ports_config=ports_config,
+            voice_vlan=voice_vlan,
+            voice_cos=voice_cos,
         )
 
     def edit_vlan(
@@ -1148,7 +1153,12 @@ class NetgearSwitchConnector:
     ) -> bool:
         """Edit an existing VLAN."""
         return self._set_advanced_vlan_parameter(
-            "Apply", vlan_id, vlan_name, ports_config, voice_vlan, voice_cos
+            "Apply",
+            vlan_id,
+            vlan_name=vlan_name,
+            ports_config=ports_config,
+            voice_vlan=voice_vlan,
+            voice_cos=voice_cos,
         )
 
     def remove_vlan(self, vlan_id: int) -> bool:
@@ -1159,9 +1169,10 @@ class NetgearSwitchConnector:
         self,
         action: str,
         vlan_id: int,
+        *,
         vlan_name: str | None = None,
         ports_config: str | list | None = None,
-        voice_vlan: bool = False,  # noqa: FBT001, FBT002
+        voice_vlan: bool = False,
         voice_cos: int = 6,
     ) -> bool:
         """Change advanced vlan parameters."""
@@ -1178,7 +1189,12 @@ class NetgearSwitchConnector:
             method = template["method"]
 
             data = self.switch_model.get_advanced_vlan_data(
-                action, vlan_id, vlan_name, ports_config, voice_vlan, voice_cos
+                action,
+                vlan_id,
+                vlan_name=vlan_name,
+                ports_config=ports_config,
+                voice_vlan=voice_vlan,
+                voice_cos=voice_cos,
             )  # type: ignore[report-call-issue]
             _LOGGER.debug("advanced_vlan_parameter data=%s", data)
             self._page_fetcher.set_data_from_template(template, self, data)

@@ -478,8 +478,9 @@ class PageFetcher:
         method: str,
         url: str,
         data: Any = None,
+        *,
         timeout: int = 0,
-        allow_redirects: bool = False,  # noqa: FBT001, FBT002
+        allow_redirects: bool = False,
         headers: dict[str, str] | None = None,
     ) -> Response | BaseResponse:
         """Make authenticated requests with requests.request."""
