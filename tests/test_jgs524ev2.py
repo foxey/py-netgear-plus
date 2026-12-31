@@ -1,3 +1,5 @@
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """Tests for VLAN, port switching and IP config on the JGS524Ev2."""
 
 from __future__ import annotations

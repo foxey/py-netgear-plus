@@ -1,3 +1,5 @@
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """Definitions of auto-detectable Switch models."""
 
 from contextlib import suppress

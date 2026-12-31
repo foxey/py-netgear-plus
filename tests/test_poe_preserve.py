@@ -1,3 +1,5 @@
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """Tests for keeping PoE settings on PoE on/off."""
 
 from pathlib import Path

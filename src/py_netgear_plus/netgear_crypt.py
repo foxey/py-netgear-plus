@@ -1,3 +1,5 @@
+# Copyright 2026 Michiel Fokke and contributors.
+# SPDX-License-Identifier: Apache-2.0.
 """Module providing utility functions for merging strings and generating MD5 hashes."""
 
 import hashlib
