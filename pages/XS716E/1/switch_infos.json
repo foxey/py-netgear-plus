@@ -187,5 +187,20 @@
     "sum_port_speed_tx": 25.49,
     "sum_port_speed_io": 54.36,
     "port_16_crc_errors": 0,
-    "sum_port_crc_errors": 0
+    "sum_port_crc_errors": 0,
+    "port_1_crc_errors": 0,
+    "port_2_crc_errors": 0,
+    "port_3_crc_errors": 0,
+    "port_4_crc_errors": 0,
+    "port_5_crc_errors": 0,
+    "port_6_crc_errors": 0,
+    "port_7_crc_errors": 0,
+    "port_8_crc_errors": 0,
+    "port_9_crc_errors": 0,
+    "port_10_crc_errors": 0,
+    "port_11_crc_errors": 0,
+    "port_12_crc_errors": 0,
+    "port_13_crc_errors": 0,
+    "port_14_crc_errors": 0,
+    "port_15_crc_errors": 0
 }

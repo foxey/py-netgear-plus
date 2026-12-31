@@ -2426,3 +2426,39 @@ def test_request_ignores_non_login_redirect() -> None:
             "get", "http://192.168.0.1/PoEPortConfig.cgi"
         )
     assert result.status_code == requests.codes.found
+
+
+def test_updated_switch_data_includes_crc_errors_for_all_ports() -> None:
+    """
+    _updated_switch_data() must report crc_errors for every port.
+
+    The crc_errors assignment previously sat outside the per-port loop, so
+    only the last port's counter ended up in the result. Regression test
+    for #240.
+    """
+    connector = NetgearSwitchConnector(host="192.168.0.1", password="password")
+    connector.ports = 3
+    current_data = {"sum_port_crc_errors": 0}
+    for port_number in range(1, connector.ports + 1):
+        for key in (
+            "traffic_rx",
+            "traffic_tx",
+            "speed_rx",
+            "speed_tx",
+            "speed_io",
+            "sum_rx",
+            "sum_tx",
+        ):
+            current_data[f"port_{port_number}_{key}"] = 0
+        current_data[f"port_{port_number}_crc_errors"] = port_number
+    current_data["sum_port_traffic_rx"] = 0
+    current_data["sum_port_traffic_tx"] = 0
+    current_data["sum_port_speed_rx"] = 0
+    current_data["sum_port_speed_tx"] = 0
+    current_data["sum_port_speed_io"] = 0
+
+    switch_data = connector._updated_switch_data(current_data)
+
+    assert switch_data["port_1_crc_errors"] == 1
+    assert switch_data["port_2_crc_errors"] == 2
+    assert switch_data["port_3_crc_errors"] == 3

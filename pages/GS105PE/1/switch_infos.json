@@ -71,5 +71,9 @@
     "sum_port_speed_tx": 4.83,
     "sum_port_speed_io": 5.33,
     "port_5_crc_errors": 10,
-    "sum_port_crc_errors": 11
+    "sum_port_crc_errors": 11,
+    "port_1_crc_errors": 1,
+    "port_2_crc_errors": 0,
+    "port_3_crc_errors": 0,
+    "port_4_crc_errors": 0
 }
