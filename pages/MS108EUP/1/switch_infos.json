@@ -108,5 +108,12 @@
     "port_5_poe_output_power": 0.0,
     "port_6_poe_output_power": 0.0,
     "port_7_poe_output_power": 6.4,
-    "port_8_poe_output_power": 5.8
+    "port_8_poe_output_power": 5.8,
+    "port_1_crc_errors": 0,
+    "port_2_crc_errors": 0,
+    "port_3_crc_errors": 0,
+    "port_4_crc_errors": 0,
+    "port_5_crc_errors": 0,
+    "port_6_crc_errors": 0,
+    "port_7_crc_errors": 0
 }

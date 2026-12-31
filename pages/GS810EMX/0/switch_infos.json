@@ -125,5 +125,14 @@
     "port_9_description": "Media Streaming",
     "port_9_flow_control": "Disable",
     "port_10_description": "Gaming",
-    "port_10_flow_control": "Disable"
+    "port_10_flow_control": "Disable",
+    "port_1_crc_errors": 0,
+    "port_2_crc_errors": 0,
+    "port_3_crc_errors": 0,
+    "port_4_crc_errors": 0,
+    "port_5_crc_errors": 0,
+    "port_6_crc_errors": 0,
+    "port_7_crc_errors": 0,
+    "port_8_crc_errors": 0,
+    "port_9_crc_errors": 0
 }
