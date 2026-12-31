@@ -111,6 +111,8 @@ class PageFetcher:
         # cached login page response
         self._login_page_response = None
         self._password_hash = None
+        # csrftoken hidden field from the login form (models that require it)
+        self._login_csrf_token = None
 
         # login cookie
         self._cookie_name = None
@@ -176,6 +178,7 @@ class PageFetcher:
         """Return cached login page."""
         self._login_page_response = None
         self._password_hash = None
+        self._login_csrf_token = None
 
     def get_cookie(self) -> tuple[str | None, str | None]:
         """Get cookie."""
@@ -399,10 +402,13 @@ class PageFetcher:
         switch_model: type[AutodetectedSwitchModel],
         login_password: str,
         rand: str | None,
+        csrf_token: str | None = None,
     ) -> Response | BaseResponse:
         """Login and save returned cookie."""
         if not switch_model or switch_model.MODEL_NAME == "":
             raise SwitchModelNotDetectedError
+        # Made available to LOGIN_TEMPLATE params as "_login_csrf_token".
+        self._login_csrf_token = csrf_token
         if switch_model.CRYPT_FUNCTION == "merge_hash" and not rand:
             self._password_hash = login_password
             _LOGGER.debug(
@@ -452,7 +458,7 @@ class PageFetcher:
             for script in tree.xpath("//script"):
                 text = script.text or ""
                 # Login redirect scripts: GS31x use /wmi/login,
-                # GS108Ev3 and JGS524PE use /login.htm
+                # GS108Ev3, JGS524PE, and XS716E use /login.htm
                 if 'top.location.href = "/wmi/login"' in text or (
                     "location.href" in text and "/login.htm" in text
                 ):
