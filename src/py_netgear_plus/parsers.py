@@ -151,16 +151,9 @@ def convert_to_int(
     return new_lst
 
 
-def convert_gs3xx_to_int(input_1: str, input_2: str, base: int = 10) -> int:
-    """Convert two strings to an integer."""
-    int32 = 2**32
-    return int(input_1, base) * int32 + int(input_2, base)
-
-
-def convert_gs105_to_int(input_1: int, input_2: int) -> int:
-    """Calculate real value from int32 turnover counter and current value."""
-    int32 = 2**32
-    return input_1 * int32 + input_2
+def combine_32bit_words(high_word: int, low_word: int) -> int:
+    """Combine a high and low 32-bit word into a single 64-bit integer."""
+    return high_word * 2**32 + low_word
 
 
 class NetgearPlusPageParserError(Exception):
@@ -588,7 +581,7 @@ class GS105Ev2(PageParser):
 
         # calculate int bytes
         rx = [
-            convert_gs105_to_int(turnover, current)
+            combine_32bit_words(turnover, current)
             for turnover, current in zip(
                 convert_to_int(
                     rx_turnover_elems, output_elems=ports, base=10, attr_name="value"
@@ -600,7 +593,7 @@ class GS105Ev2(PageParser):
             )
         ]
         tx = [
-            convert_gs105_to_int(turnover, current)
+            combine_32bit_words(turnover, current)
             for turnover, current in zip(
                 convert_to_int(
                     tx_turnover_elems, output_elems=ports, base=10, attr_name="value"
@@ -612,7 +605,7 @@ class GS105Ev2(PageParser):
             )
         ]
         crc = [
-            convert_gs105_to_int(turnover, current)
+            combine_32bit_words(turnover, current)
             for turnover, current in zip(
                 convert_to_int(
                     crc_turnover_elems, output_elems=ports, base=10, attr_name="value"
@@ -829,7 +822,6 @@ class GS108Ev4(PageParser):
         """Parse port statistics from the html page."""
         tree = html.fromstring(page.content)
         li_elements = tree.xpath("//li")
-        data = {}
         rx = [0] * ports
         tx = [0] * ports
         crc = [0] * ports
@@ -842,10 +834,9 @@ class GS108Ev4(PageParser):
             except ValueError:
                 continue
             inputs = li.xpath("following-sibling::input[@type='hidden']/@value")
-            data[port_number] = list(map(int, inputs[:6]))
-            rx[port_number - 1] = int(data[port_number][1])
-            tx[port_number - 1] = int(data[port_number][3])
-            crc[port_number - 1] = int(data[port_number][5])
+            rx[port_number - 1] = combine_32bit_words(int(inputs[0]), int(inputs[1]))
+            tx[port_number - 1] = combine_32bit_words(int(inputs[2]), int(inputs[3]))
+            crc[port_number - 1] = combine_32bit_words(int(inputs[4]), int(inputs[5]))
         io_zeros = [0] * ports
         return {
             "traffic_rx": rx,
@@ -1259,17 +1250,17 @@ class GS30xSeries(PageParser):
         for port_nr in range(ports):
             input_1_text: str = page_inputs[port_nr * 6].value
             input_2_text: str = page_inputs[port_nr * 6 + 1].value
-            rx_value = convert_gs3xx_to_int(input_1_text, input_2_text)
+            rx_value = combine_32bit_words(int(input_1_text), int(input_2_text))
             rx.append(rx_value)
 
             input_3_text: str = page_inputs[port_nr * 6 + 2].value
             input_4_text: str = page_inputs[port_nr * 6 + 3].value
-            tx_value = convert_gs3xx_to_int(input_3_text, input_4_text)
+            tx_value = combine_32bit_words(int(input_3_text), int(input_4_text))
             tx.append(tx_value)
 
             input_5_text: str = page_inputs[port_nr * 6 + 4].value
             input_6_text: str = page_inputs[port_nr * 6 + 5].value
-            crc_value = convert_gs3xx_to_int(input_5_text, input_6_text)
+            crc_value = combine_32bit_words(int(input_5_text), int(input_6_text))
             crc.append(crc_value)
         io_zeros = [0] * ports
         return {

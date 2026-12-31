@@ -2477,3 +2477,23 @@ def test_has_api_v2_gs308e_bootloader_v1_00_01() -> None:
     parser._switch_firmware = "V1.00.11EN"
     parser._switch_bootloader = "V1.00.01"
     assert parser.has_api_v2()
+
+
+def test_gs108ev4_parse_port_statistics_combines_high_low_words() -> None:
+    """
+    GS108Ev4/GS308Ev4 counters span two hidden inputs (high/low 32-bit words).
+
+    Regression test for #239: only the low word was read, so counters wrapped
+    at 4 GiB. Port 1 and port 3 in this fixture have non-zero high words.
+    """
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS108Ev4")
+    page = Mock()
+    page.content = Path("pages/GS108Ev4/0/portStatistics.cgi").read_bytes()
+    stats = parser.parse_port_statistics(page, 8)
+
+    assert stats["sum_rx"][0] == 0 * 2**32 + 3209364709
+    assert stats["sum_tx"][0] == 25 * 2**32 + 643134044
+    assert stats["sum_rx"][2] == 25 * 2**32 + 3612063124
+    assert stats["sum_tx"][2] == 2 * 2**32 + 4231787528
