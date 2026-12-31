@@ -1331,13 +1331,13 @@ class JGSxxxSeries(AutodetectedSwitchModel):
     # session token also used as client hash. Confirmed identical across the
     # JGS516PE, JGS524PE and JGS524Ev2 page captures (same hidden fields,
     # same speed/flow encoding).
-    _SECURE_RAND: ClassVar = {"secureRand": "_client_hash"}
+    SECURE_RAND_PARAM: ClassVar = {"secureRand": "_client_hash"}
 
     SWITCH_PORT_TEMPLATES: ClassVar = [
         {
             "method": "post",
             "url": "http://{ip}/config/status_status.htm",
-            "params": _SECURE_RAND,
+            "params": SECURE_RAND_PARAM,
         }
     ]
     # The switch confirms nothing in its reply; read the port status back.
@@ -1407,7 +1407,7 @@ class JGS524Ev2(JGSxxxSeries):
         {
             "method": "post",
             "url": "http://{ip}/config/dot1based_advanced_vlan_conf.htm",
-            "params": JGSxxxSeries._SECURE_RAND,  # noqa: SLF001
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
         }
     ]
     VLAN_ADVANCED_SET_TEMPLATES: ClassVar = VLAN_MODE_SET_TEMPLATES
@@ -1415,14 +1415,14 @@ class JGS524Ev2(JGSxxxSeries):
         {
             "method": "post",
             "url": "http://{ip}/config/dot1based_advanced_vlan_membership.htm",
-            "params": JGSxxxSeries._SECURE_RAND,  # noqa: SLF001
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
         }
     ]
     VLAN_PVID_SET_TEMPLATES: ClassVar = [
         {
             "method": "post",
             "url": "http://{ip}/config/dot1based_advanced_pvid.htm",
-            "params": JGSxxxSeries._SECURE_RAND,  # noqa: SLF001
+            "params": JGSxxxSeries.SECURE_RAND_PARAM,
         }
     ]
     # VLAN writes are built from the state read before (see connector).
