@@ -639,14 +639,6 @@ class GS105PE(GS105Ev2):
         super().__init__()
 
 
-class GS105Ev3(PageParser):
-    """Parser for the GS105Ev3 switch."""
-
-    def __init__(self) -> None:
-        """Initialize the GS105Ev3 parser."""
-        super().__init__()
-
-
 class GS108E(PageParser):
     """Parser for the GS108E switch."""
 
