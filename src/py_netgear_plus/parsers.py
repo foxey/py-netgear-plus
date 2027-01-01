@@ -1489,6 +1489,18 @@ class GS30xSeries(PageParser):
             "gateway": _val('//input[@id="gatewayStr"]'),
         }
 
+    def parse_client_hash(self, page: Response | BaseResponse) -> str | None:
+        """Parse the client hash, explaining the factory-default password case."""
+        try:
+            return super().parse_client_hash(page)
+        except NetgearPlusPageParserError as error:
+            message = (
+                "No client hash on the switch page. A switch that still has its "
+                "factory-default password only serves a redirect page: set a "
+                "password in the switch web UI first."
+            )
+            raise NetgearPlusPageParserError(message) from error
+
     def parse_initial_password_hash(self, page: Response | BaseResponse) -> str | None:
         """Parse the hash served by the factory-state hash iframe."""
         tree = html.fromstring(page.content)

@@ -51,7 +51,7 @@ from py_netgear_plus.models import (
     VLANMember,
 )
 from py_netgear_plus.netgear_crypt import hex_hmac_md5, merge_hash
-from py_netgear_plus.parsers import create_page_parser
+from py_netgear_plus.parsers import NetgearPlusPageParserError, create_page_parser
 
 if TYPE_CHECKING:
     from http.cookiejar import Cookie
@@ -2048,6 +2048,14 @@ def test_parse_ip_config_gs308ep() -> None:
         "subnet_mask": "255.255.255.0",
         "gateway": "10.156.22.1",
     }
+
+
+def test_parse_client_hash_gs30x_missing_hash_explains_default_password() -> None:
+    """A page without the hash input (factory default) gets a clear error (#299)."""
+    response = BaseResponse()
+    response.content = b"<html><head><title>Redirect to Index</title></head></html>"
+    with pytest.raises(NetgearPlusPageParserError, match="factory-default password"):
+        create_page_parser("GS305EP").parse_client_hash(response)
 
 
 def test_parse_initial_password_hash_gs308ep() -> None:
