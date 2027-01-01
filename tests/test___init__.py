@@ -2247,6 +2247,40 @@ def test_parse_poe_port_status_gs316epp_ignores_no_reading_sentinel() -> None:
     assert data["port_1_poe_output_power"] == 1.6  # unaffected real reading
 
 
+def test_parse_poe_port_status_ms108eup_telemetry() -> None:
+    """MS108EUP exposes voltage, current, temperature, status and fault (#244)."""
+    parser = create_page_parser("MS108EUP")
+    response = BaseResponse()
+    response.content = Path("pages/MS108EUP/0/poePortStatus.html").read_bytes()
+    data = parser.parse_poe_port_status(response)
+    delivering = [
+        n for n in range(1, 9) if data[f"port_{n}_poe_power_delivered"] == "on"
+    ]
+    assert len(delivering) == 3
+    port = delivering[0]
+    assert data[f"port_{port}_poe_status"] == "delivering_power"
+    assert data[f"port_{port}_poe_voltage"] > 0
+    assert data[f"port_{port}_poe_current"] > 0
+    assert data[f"port_{port}_poe_output_power"] > 0
+    assert data[f"port_{port}_poe_fault"] == "No Error"
+    searching = next(n for n in range(1, 9) if n not in delivering)
+    assert data[f"port_{searching}_poe_status"] == "searching"
+    assert data[f"port_{searching}_poe_voltage"] == 0.0  # genuine zero preserved
+    assert data[f"port_{searching}_poe_current"] == 0.0
+
+
+def test_parse_poe_port_status_ms108eup_malformed_is_none() -> None:
+    """Missing or malformed values are reported as None, not zero (#244)."""
+    parser = create_page_parser("MS108EUP")
+    response = BaseResponse()
+    content = Path("pages/MS108EUP/0/poePortStatus.html").read_bytes()
+    content = content.replace(b'OutputVoltage-text">0<', b'OutputVoltage-text">--<', 1)
+    response.content = content
+    data = parser.parse_poe_port_status(response)
+    assert data["port_1_poe_voltage"] is None
+    assert data["port_2_poe_voltage"] == 0.0
+
+
 def test_parse_poe_port_config_gs308ep() -> None:
     """Test PoE config parsing for the GS308EP."""
     parser = create_page_parser(GS308EP.MODEL_NAME)
