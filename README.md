@@ -59,7 +59,6 @@ PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP, GS108EP/EPP) a
 | GS105Ev2  | 5     | V1.6.0.15                              | V1.4.0.5-VB         |
 | GS105PE   | 5     | V1.6.0.17                              | V1.6.0.2-VB         |
 | GS108E    | 8     | V1.00.11                               | V1.00.03            |
-| GS105Ev3  | 5     | ?                                      |                     |
 | GS108Ev3  | 8     | V2.00.05, V2.06.10, V2.06.17, V2.06.24 | V2.06.01 - V2.06.03 |
 | GS108Ev4  | 8     | V1.0.1.3                               |                     |
 | GS108EP   | 8     | ? (same firmware as GS108EPP)          |                     |
@@ -76,22 +75,64 @@ PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP, GS108EP/EPP) a
 | GS308Ev4  | 8     | V1.0.1.3                               |                     |
 | GS316EP   | 16    | V1.0.4.4, V2.0.0.5                     |                     |
 | GS316EPP  | 16    | V1.0.4.4                               |                     |
+| GS810EMX  | 10    | ?                                      |                     |
+| GSS108E   | 8     | ?                                      |                     |
 | JGS516PE  | 16    | V2.6.0.48                              |                     |
 | JGS524Ev2 | 24    | V2.6.0.48                              |                     |
+| JGS524PE  | 24    | ?                                      |                     |
+| MS108EUP  | 8     | ?                                      |                     |
 | MS305E    | 5     | v1.0.0.9                               |                     |
 | MS308E    | 8     | v1.0.0.9                               |                     |
 | XS512EM   | 12    | V1.0.2.8                               |                     |
+| XS716E    | 16    | ?                                      |                     |
 
 Supported firmware languages: GR (German), EN (English)
 
+### Feature support per model
+
+| Model     | PoE | Port on/off switching | VLAN (802.1Q, read+write) | IP/DHCP config |
+| --------- | :-: | :--------------------: | :------------------------: | :--------------: |
+| GS105E    |     |                         |                              |                   |
+| GS105Ev2  |     | ✓                       |                              |                   |
+| GS105PE   |     | ✓                       |                              |                   |
+| GS108E    |     |                         |                              |                   |
+| GS108Ev3  |     | ✓                       | ✓                            | read-only         |
+| GS108Ev4  |     |                         |                              |                   |
+| GS108EP   | ✓   |                         |                              |                   |
+| GS108EPP  | ✓   |                         |                              |                   |
+| GS108PEv3 |     |                         |                              |                   |
+| GS110EMX  |     | ✓                       |                              |                   |
+| GS116Ev2  |     | ✓                       |                              |                   |
+| GS305E    |     | ✓                       |                              |                   |
+| GS305EP   | ✓   |                         |                              |                   |
+| GS305EPP  | ✓   |                         |                              |                   |
+| GS308E    |     |                         |                              |                   |
+| GS308EP   | ✓   |                         |                              |                   |
+| GS308EPP  | ✓   |                         |                              |                   |
+| GS308Ev4  |     |                         |                              |                   |
+| GS316EP   | ✓   | ✓                       |                              |                   |
+| GS316EPP  | ✓   | ✓                       |                              |                   |
+| GS810EMX  |     |                         |                              |                   |
+| GSS108E   |     |                         |                              |                   |
+| JGS516PE  |     | ✓                       |                              |                   |
+| JGS524Ev2 |     | ✓                       | ✓                            | read-only         |
+| JGS524PE  |     | ✓                       |                              |                   |
+| MS108EUP  | ✓   |                         |                              |                   |
+| MS305E    |     |                         |                              |                   |
+| MS308E    |     |                         |                              |                   |
+| XS512EM   |     |                         |                              |                   |
+| XS716E    |     |                         |                              |                   |
+
+"PoE" is PoE power delivery only (`turn_on_poe_port()`/`turn_off_poe_port()`), not
+generic data-port switching. On the GS30x PoE models (GS305EP/EPP, GS308EP/EPP,
+GS108EP/EPP) it is independent from "Port on/off switching" — those models support
+the former but not the latter. GS316EP/EPP support both, independently of each
+other, but do not support VLAN or IP config on this library.
+
 ## Unsupported models
 
-| Model    | Support status                                                  |
-| -------- | --------------------------------------------------------------- |
-| JGS524PE | See [#93](https://github.com/ckarrie/ha-netgear-plus/issues/93) |
-| MS108EUP | See [#91](https://github.com/ckarrie/ha-netgear-plus/issues/91) |
-
-`HOWTO_Add_New_Models.md` contains instructions to add unsupported models.
+There are currently no known-unsupported models tracked here; if your switch
+isn't listed above, see `HOWTO_Add_New_Models.md` for how to add it.
 
 ## CLI usage
 
