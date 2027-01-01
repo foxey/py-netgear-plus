@@ -28,6 +28,8 @@ API_V2_CHECKS = {
         "V2.06.02",
         "V2.06.03",
         "V1.6.0.2-VB",
+        # Placeholder shown by units that hide the bootloader (GS108Ev3, GS108PEv3)
+        "V0.00.00",
     ],
     "firmware": ["V2.06.17EN", "V2.06.24GR", "V2.06.24EN", "V1.6.0.17"],
 }

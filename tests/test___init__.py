@@ -2552,6 +2552,14 @@ def test_has_api_v2_gs308e_bootloader_v1_00_01() -> None:
     assert parser.has_api_v2()
 
 
+def test_has_api_v2_hidden_bootloader_any_firmware() -> None:
+    """A hidden bootloader (V0.00.00) implies the v2 API, whatever the firmware."""
+    parser = create_page_parser("GS108Ev3")
+    parser._switch_firmware = "V2.06.99XX"
+    parser._switch_bootloader = "V0.00.00"
+    assert parser.has_api_v2()
+
+
 def test_gs108ev4_parse_port_statistics_combines_high_low_words() -> None:
     """
     GS108Ev4/GS308Ev4 counters span two hidden inputs (high/low 32-bit words).
