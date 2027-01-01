@@ -808,6 +808,26 @@ def test_parse_port_status_gs108ev3_flow_control() -> None:
     assert status[2]["modus_speed"] == "Auto"
 
 
+def test_parse_port_status_gs108ev3_fw_v2_06_17en_hidden_bootloader() -> None:
+    """
+    GS108Ev3 V2.06.17EN hides the bootloader (V0.00.00) and still uses API v2.
+
+    Regression test for ha-netgear-plus#285: port status returned no ports.
+    """
+    from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
+
+    parser = create_page_parser("GS108Ev3")
+    info_page = Mock()
+    info_page.content = Path("pages/GS108Ev3/2/switch_info.htm").read_bytes()
+    parser.parse_switch_metadata(info_page)
+    page = Mock()
+    page.content = Path("pages/GS108Ev3/2/status.htm").read_bytes()
+    status = parser.parse_port_status(page, 8)
+    assert len(status) == 8
+    assert status[2]["status"] == "Up"
+    assert status[2]["connection_speed"] == "1000M"
+
+
 def test_get_ip_config_gs108ev3() -> None:
     """IP config is read (only) from switch_info.htm."""
     from py_netgear_plus.parsers import create_page_parser  # noqa: PLC0415
