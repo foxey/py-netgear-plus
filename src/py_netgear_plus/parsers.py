@@ -113,6 +113,22 @@ def _to_float(value: str | None) -> float:
         return 0.0
 
 
+def _to_optional_float(value: str | None) -> float | None:
+    """Convert a string to float, returning None when missing or malformed."""
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _poe_text(wrap: html.HtmlElement, tag: str, css_class: str) -> str | None:
+    """Return the stripped text of a PoE status element, or None if absent."""
+    found = wrap.xpath(f'.//{tag}[contains(@class,"{css_class}")]')
+    if not found or found[0].text is None:
+        return None
+    return found[0].text.strip() or None
+
+
 def _parse_poe_class(text: str | None) -> int | None:
     """Extract PoE class from a 'ml003@4@' style string; None if unknown."""
     if not text:
@@ -1659,20 +1675,33 @@ class GS31xSeries(PageParser):
         """Parse PoE port status from the html page."""
         switch_data = {}
         tree = html.fromstring(page.content)
-        poe_output_power = {}
-        poe_output_power_x = tree.xpath(
-            '//div[contains(@class,"port-wrap")]//p[contains(@class,"OutputPower-text")]'
-        )
-        for i, x in enumerate(poe_output_power_x):
-            try:
-                value = float(x.text)
-            except ValueError:
-                value = 0.0
-            is_no_reading = value == POE_OUTPUT_POWER_NO_READING
-            poe_output_power[i + 1] = 0.0 if is_no_reading else value
-
-        for poe_port_nr, poe_power_status in poe_output_power.items():
-            switch_data[f"port_{poe_port_nr}_poe_output_power"] = poe_power_status
+        for port_nr, wrap in enumerate(
+            tree.xpath('//div[contains(@class,"port-wrap")]'), 1
+        ):
+            prefix = f"port_{port_nr}_poe"
+            power = _to_float(_poe_text(wrap, "p", "OutputPower-text"))
+            switch_data[f"{prefix}_output_power"] = (
+                0.0 if power == POE_OUTPUT_POWER_NO_READING else power
+            )
+            status = _poe_text(wrap, "span", "Status-text")
+            if status is not None:
+                status = status.lower().replace(" ", "_")
+                switch_data[f"{prefix}_power_delivered"] = (
+                    "on" if status == "delivering_power" else "off"
+                )
+            else:
+                switch_data[f"{prefix}_power_delivered"] = None
+            switch_data[f"{prefix}_status"] = status
+            switch_data[f"{prefix}_voltage"] = _to_optional_float(
+                _poe_text(wrap, "p", "OutputVoltage-text")
+            )
+            switch_data[f"{prefix}_current"] = _to_optional_float(
+                _poe_text(wrap, "p", "OutputCurrent-text")
+            )
+            switch_data[f"{prefix}_temperature"] = _to_optional_float(
+                _poe_text(wrap, "p", "Temperature-text")
+            )
+            switch_data[f"{prefix}_fault"] = _poe_text(wrap, "p", "Fault-Status-text")
         return switch_data
 
 

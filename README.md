@@ -41,6 +41,8 @@ PoE capable models of the GS30x series (GS305EP/EPP, GS308EP/EPP, GS108EP/EPP) a
 | Port {poe_port} POE Temperature | `port_{poe_port}_poe_temperature`     | °C                                                     |
 | Port {poe_port} POE Fault       | `port_{poe_port}_poe_fault`           | text, "No Error" when fine                             |
 
+The GS316EP/EPP and MS108EUP expose the same keys except `poe_class`. Values that are missing or malformed on the switch page are `None` instead of 0.
+
 `get_port_infos()` and `get_poe_port_infos()` return the same data regrouped per port number.
 
 ### List of aggregated statistics
