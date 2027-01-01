@@ -29,7 +29,7 @@ API_V2_CHECKS = {
         "V2.06.03",
         "V1.6.0.2-VB",
     ],
-    "firmware": ["V2.06.24GR", "V2.06.24EN", "V1.6.0.17"],
+    "firmware": ["V2.06.17EN", "V2.06.24GR", "V2.06.24EN", "V1.6.0.17"],
 }
 
 POE_PORT_ENABLED_STATUS = ["enable", "aktiv"]
